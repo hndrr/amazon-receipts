@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Amazon領収書ツール",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "amazon.co.jpの注文履歴ページで、期間・種別・キーワードで絞り込んだ注文の領収書をまとめて表示・印刷・PDF保存する（自分用）",
   "permissions": ["debugger", "downloads"],
   "host_permissions": ["https://www.amazon.co.jp/*"],

@@ -59,11 +59,16 @@
         const dest = (text(label?.nextElementSibling) || text(label?.parentElement?.nextElementSibling)).slice(0, 30);
         const items = [...new Set($$('a[href*="/dp/"],a[href*="/gp/product/"]', card).map(text).filter(s => s.length > 1))];
         const receiptLink = $$('a', card).find(a => /領収書/.test(a.textContent))?.getAttribute('href') || '';
+        // 「領収書等」を押すと出るメニュー（印刷可能な注文概要／明細書・適格請求書）の読み込み先
+        const invoiceMenus = [...new Set([
+          ...$$('[data-a-popover]', card).map(e => { try { return JSON.parse(e.getAttribute('data-a-popover')).url; } catch { return ''; } }),
+          ...$$('a[href]', card).map(a => a.getAttribute('href')),
+        ].filter(u => u && (/invoice/i.test(u) || INVOICE_PDF.test(u))))];
         found.set(id, {
           id, date: ymd(d), total, dest, items,
           digital: id.startsWith('D01') || /Kindle版|デジタル|Prime Video|Audible/.test(t),
           reservation: /予約/.test(t),
-          receiptLink,
+          receiptLink, invoiceMenus,
           search: `${id} ${t}`,
         });
       }
@@ -129,21 +134,88 @@
     return { html: '<p style="color:#c00">取得できませんでした</p>', kind: '失敗', billed: null, text: '' };
   }
 
+  // ---------- 明細書／適格請求書 ----------
+  // 「領収書等」メニューの「明細書／適格請求書」は、Amazonが作ったPDF（/documents/download/…）へのリンク。
+  // 分割発送などで1注文に複数あることがある。
+  const INVOICE_PDF = /\/documents\/download\/|\/invoice\/download|\.pdf(?:[?#]|$)/i;
+  const pdfUrls = hrefs => [...new Set(hrefs
+    .filter(href => INVOICE_PDF.test(href))
+    .map(href => new URL(href, location.origin))
+    .filter(u => u.origin === location.origin && !/\/summary\/print\.html|order-details|your-orders\/orders/.test(u.pathname))
+    .map(u => u.href))];
+  function invoiceLinks(doc) {
+    return pdfUrls($$('a[href]', doc).filter(a => !/リクエスト|依頼/.test(text(a))).map(a => a.getAttribute('href')));
+  }
+
+  async function fetchInvoiceLinks(o) {
+    // 注文カードにPDFへの直リンクがあれば、それをそのまま使う
+    const direct = pdfUrls(o.invoiceMenus || []);
+    if (direct.length) return direct;
+    const tries = [
+      ...(o.invoiceMenus || []),
+      `/your-orders/invoice/popover?orderId=${o.id}`,
+      `/gp/shared-cs/ajax/invoice/invoice.html?orderId=${o.id}&relatedRequestId=&isADriveSubscription=&isBookingOrder=0`,
+      `/your-orders/order-details?orderID=${o.id}`,
+    ];
+    for (const path of tries) {
+      try {
+        const { doc } = await getDoc(new URL(path, location.origin).href);
+        const links = invoiceLinks(doc);
+        if (links.length) return links;
+      } catch (e) {
+        if (/サインイン/.test(e.message)) throw e;
+      }
+    }
+    return [];
+  }
+
+  async function saveInvoices() {
+    const targets = selected();
+    state.cancel = false; setBusy(true);
+    let files = 0;
+    const none = [], failed = [];
+    try {
+      for (const [i, o] of targets.entries()) {
+        if (state.cancel) break;
+        status.textContent = `明細書／適格請求書を保存中… ${i + 1} / ${targets.length}`;
+        progress(i + 1, targets.length);
+        const links = await fetchInvoiceLinks(o);
+        if (!links.length) none.push(o.id);
+        for (const [n, url] of links.entries()) {
+          const amount = o.billed ?? o.total ?? 0;
+          const filename = `amazon_receipts_${o.date.slice(0, 4)}/${o.date}_Amazon_${o.id}_${amount}_適格請求書${links.length > 1 ? `_${n + 1}` : ''}.pdf`;
+          const res = await chrome.runtime.sendMessage({ cmd: 'download', url, filename });
+          if (res?.ok) files++; else failed.push(`${o.id}（${res?.error || '不明'}）`);
+        }
+        await sleep(500);
+      }
+      status.textContent = `明細書／適格請求書を${files}件保存しました（ダウンロードフォルダのamazon_receipts_年）`
+        + (none.length ? `\n見つからなかった注文：${none.length}件（${none.slice(0, 5).join(', ')}${none.length > 5 ? ' ほか' : ''}）` : '')
+        + (failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : '');
+    } catch (e) {
+      status.textContent = `中断：${e.message}`;
+    } finally {
+      setBusy(false); updateButtons();
+    }
+  }
+
   // ---------- 画面 ----------
   const state = { orders: [], cancel: false, busy: false };
   const thisYear = new Date().getFullYear();
 
-  const periodSel = h('select', {},
+  // Chromeの自動入力（カード番号・有効期限の予測）とパスワードマネージャーの候補を出さない
+  const noFill = name => ({ name: `arx-${name}`, autocomplete: 'off', 'data-lpignore': 'true', 'data-1p-ignore': 'true', 'data-bwignore': 'true', 'data-form-type': 'other' });
+  const periodSel = h('select', noFill('period'),
     ...Array.from({ length: thisYear - 2009 }, (_, i) => h('option', { value: `year-${thisYear - i}` }, `${thisYear - i}年`)),
     h('option', { value: 'months-3' }, '過去3か月'));
-  const monthSel = h('select', {}, h('option', { value: '' }, '全月'), ...Array.from({ length: 12 }, (_, i) => h('option', { value: String(i + 1).padStart(2, '0') }, `${i + 1}月`)));
+  const monthSel = h('select', noFill('filter-month'), h('option', { value: '' }, '全月'), ...Array.from({ length: 12 }, (_, i) => h('option', { value: String(i + 1).padStart(2, '0') }, `${i + 1}月`)));
   const chk = (label, on = true) => { const c = h('input', { type: 'checkbox', checked: on }); return [c, h('label', {}, c, label)]; };
   const [cDig, lDig] = chk('デジタル');
   const [cNon, lNon] = chk('デジタル以外');
   const [cRes, lRes] = chk('予約分');
   const [cZero, lZero] = chk('合計¥0');
-  const destSel = h('select', {}, h('option', { value: '' }, 'お届け先：全て'));
-  const kw = h('input', { type: 'text', placeholder: 'キーワード・注文番号（空白区切りでAND）' });
+  const destSel = h('select', noFill('dest'), h('option', { value: '' }, 'お届け先：全て'));
+  const kw = h('input', { type: 'text', ...noFill('query'), placeholder: 'キーワード・注文ID（空白区切りでAND）' });
   const [cExcl, lExcl] = chk('除外', false);
   const status = h('div', { id: 'arx-status' }, '期間を選んで「読み込み」を押してください');
   const bar = h('div');
@@ -153,6 +225,7 @@
   const btnAll = h('button', { onclick: () => toggleAll(true) }, '全選択');
   const btnNone = h('button', { onclick: () => toggleAll(false) }, '全解除');
   const btnShow = h('button', { class: 'arx-primary', onclick: showReceipts, disabled: true }, '領収書を表示');
+  const btnInv = h('button', { onclick: () => saveInvoices(), disabled: true }, '適格請求書PDF');
   const btnCsv = h('button', { onclick: csv, disabled: true }, 'CSV');
 
   const panel = h('div', { id: 'arx-panel' },
@@ -166,13 +239,13 @@
       h('div', { class: 'arx-row' }, kw, lExcl),
       h('div', { class: 'arx-row' }, btnAll, btnNone),
       list,
-      h('div', { class: 'arx-row' }, btnShow, btnCsv)));
+      h('div', { class: 'arx-row' }, btnShow, btnInv, btnCsv)));
   document.body.append(panel);
   [monthSel, destSel, cDig, cNon, cRes, cZero, cExcl].forEach(e => e.addEventListener('change', render));
   kw.addEventListener('input', render);
 
   const progress = (done, total) => { bar.style.width = total ? `${Math.min(100, (100 * done) / total)}%` : '0'; };
-  const setBusy = b => { state.busy = b; btnLoad.disabled = b; btnStop.disabled = !b; btnShow.disabled = b || !visible().length; btnCsv.disabled = b || !state.orders.length; };
+  const setBusy = b => { state.busy = b; btnLoad.disabled = b; btnStop.disabled = !b; btnShow.disabled = btnInv.disabled = b || !visible().length; btnCsv.disabled = b || !state.orders.length; };
 
   async function load() {
     state.cancel = false; setBusy(true); list.textContent = '';
@@ -221,7 +294,7 @@
     updateButtons();
   }
   const selected = () => visible().filter(o => o.checked);
-  const updateButtons = () => { btnShow.disabled = state.busy || !selected().length; btnCsv.disabled = state.busy || !state.orders.length; };
+  const updateButtons = () => { btnShow.disabled = btnInv.disabled = state.busy || !selected().length; btnCsv.disabled = state.busy || !state.orders.length; };
   function toggleAll(on) { visible().forEach(o => (o.checked = on)); render(); }
 
   // ---------- 領収書表示・印刷・PDF ----------
