@@ -100,18 +100,6 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 - [電子帳簿等保存制度特設サイト（国税庁）](https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/tokusetsu/index.htm)
 - [電子帳簿保存法一問一答【電子取引関係】](https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/07denshi/02.htm)
 
-## 使う権限
-
-| 権限 | 理由 |
-| --- | --- |
-| `https://www.amazon.co.jp/*` | 注文履歴・領収書・請求書を読み込むため |
-| `downloads` | PDF を保存するため |
-| `debugger` | 表示した領収書を PDF にするため（Chrome の印刷機能を使う）。保存中はブラウザ上部にデバッグ中の表示が出ます |
-| `identity` | Google・freee に接続するため（使うときだけ） |
-| `storage` | Google・freee の設定と接続情報を保存するため |
-| `https://www.googleapis.com/*` | Google Drive に送るため（使うときだけ） |
-| `https://accounts.secure.freee.co.jp/*`、`https://api.freee.co.jp/*` | freee に接続して送るため（使うときだけ） |
-
 ## 注意
 
 - amazon.co.jp 専用です。ほかの国の Amazon では動きません。
