@@ -58,6 +58,10 @@ Chrome ウェブストアには出していません。
 - マーケットプレイスの出品者が発行する請求書は、Amazon の画面から依頼が必要なものがあり、その場合は保存されません。
 - Amazon とは関係のない個人のツールです。Amazon、Amazon.co.jp は Amazon.com, Inc. またはその関連会社の商標です。
 
+## 謝辞
+
+この拡張は、風柳(furyu)さんの [アマゾン注文履歴フィルタ (amzOrderHistoryFilter)](https://github.com/furyutei/amzOrderHistoryFilter)（MIT License）を参考にして作りました。ありがとうございます。
+
 ## ライセンス
 
 [MIT License](LICENSE)
