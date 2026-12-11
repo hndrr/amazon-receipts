@@ -119,20 +119,6 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 - マーケットプレイスの出品者が発行する請求書は、Amazon の画面から依頼が必要なものがあり、その場合は保存されません。
 - Amazon、Amazon.co.jp は Amazon.com, Inc. またはその関連会社の商標です。
 
-## 開発
-
-```
-node --test tests/*.test.mjs
-node scripts/package.mjs
-```
-
-テストで見ているもの:
-
-- Google Drive・freee への送信（cloud.js）
-- manifest と zip の中身のずれ
-
-通信は偽物に差し替えていて、実際の Google・freee・Amazon にはつなぎません。
-
 ## 免責事項
 
 - 本ツールは個人が作成したもので、Amazon とは関係ありません。
