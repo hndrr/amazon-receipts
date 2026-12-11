@@ -59,7 +59,7 @@ Chrome ウェブストアには出していません。
 
 領収書ページが取れず注文詳細ページで代わりにしたものは、末尾に `_注文詳細` が付きます。
 
-## Google Drive・freee にも送る（任意）
+## Google Drive・freee への保存
 
 保存したPDFを Google Drive と freee ファイルボックスに入れられます。
 
