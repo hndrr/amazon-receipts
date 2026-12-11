@@ -137,15 +137,20 @@
   // ---------- 明細書／適格請求書 ----------
   // 「領収書等」メニューの「明細書／適格請求書」は、Amazonが作ったPDF（/documents/download/…）へのリンク。
   // 分割発送などで1注文に複数あることがある。
+  const INVOICE_PDF = /\/documents\/download\/|\/invoice\/download|\.pdf(?:[?#]|$)/i;
+  const pdfUrls = hrefs => [...new Set(hrefs
+    .filter(href => INVOICE_PDF.test(href))
+    .map(href => new URL(href, location.origin))
+    .filter(u => u.origin === location.origin && !/\/summary\/print\.html|order-details|your-orders\/orders/.test(u.pathname))
+    .map(u => u.href))];
   function invoiceLinks(doc) {
-    return [...new Set($$('a[href]', doc)
-      .filter(a => /\/documents\/download\/|\/invoice\/download|\.pdf(?:[?#]|$)/i.test(a.getAttribute('href')) && !/リクエスト|依頼/.test(text(a)))
-      .map(a => new URL(a.getAttribute('href'), location.origin))
-      .filter(u => u.origin === location.origin && !/\/summary\/print\.html|order-details|your-orders\/orders/.test(u.pathname))
-      .map(u => u.href))];
+    return pdfUrls($$('a[href]', doc).filter(a => !/リクエスト|依頼/.test(text(a))).map(a => a.getAttribute('href')));
   }
 
   async function fetchInvoiceLinks(o) {
+    // 注文カードにPDFへの直リンクがあれば、それをそのまま使う
+    const direct = pdfUrls(o.invoiceMenus || []);
+    if (direct.length) return direct;
     const tries = [
       ...(o.invoiceMenus || []),
       `/your-orders/invoice/popover?orderId=${o.id}`,
