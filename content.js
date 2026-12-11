@@ -126,17 +126,26 @@
     }));
   }
 
+  // 外部CSSは読み込みが終わるまで待てるように、読み込み結果（true/false）の Promise を返す
   function addStyles(view, styles) {
     let box = $('.arx-styles', view);
     if (!box) view.prepend(box = h('div', { class: 'arx-styles' }));
+    const loads = [];
     for (const st of styles) {
       const key = `${st.media}|${st.href || st.text}`;
       if ([...box.children].some(e => e.dataset.key === key)) continue;
       const media = st.media ? { media: st.media } : {};
       const el = st.href ? h('link', { rel: 'stylesheet', href: st.href, ...media }) : h('style', media, st.text);
       el.dataset.key = key;
+      if (st.href) {
+        loads.push(Promise.race([
+          new Promise(r => { el.onload = () => r(true); el.onerror = () => r(false); }),
+          sleep(20000).then(() => false),
+        ]));
+      }
       box.append(el);
     }
+    return loads;
   }
 
   async function fetchReceipt(o) {
@@ -336,6 +345,7 @@
     view.append(h('div', { class: 'arx-close' }, btnPrint, ' ', btnPdf, ' ', btnClose));
     document.body.append(view);
     let done = 0;
+    const cssLoads = [];
     const queue = [...targets];
     const worker = async () => {
       for (let o; (o = queue.shift());) {
@@ -346,7 +356,7 @@
           const r = await fetchReceipt(o);
           Object.assign(o, { kind: r.kind, billed: r.billed });
           if (!o.items.length) o.items = [];
-          if (r.styles) addStyles(view, r.styles);
+          if (r.styles) cssLoads.push(...addStyles(view, r.styles));
           box.innerHTML = `<div class="arx-label"></div>${r.html}`;
           box.firstChild.textContent = `${o.date}　${o.id}　${r.kind}${r.kind === '領収書' ? '' : '（領収書ページが見つからず）'}`;
         } catch (e) {
@@ -361,8 +371,12 @@
     await Promise.all([worker(), worker(), worker()]);
     // 画面上の並びを注文日順にそろえる
     targets.forEach(o => { const b = $(`.arx-receipt[data-id="${o.id}"]`, view); if (b) view.append(b); });
+    // AmazonのCSSが当たる前に印刷・PDF保存されないよう、読み込みが終わってからボタンを有効にする
+    status.textContent = '領収書の見た目を読み込み中…';
+    const cssNg = (await Promise.all(cssLoads)).filter(ok => !ok).length;
     const ng = targets.filter(o => o.kind !== '領収書').length;
-    status.textContent = `${done}件を表示しました${ng ? `（うち${ng}件は領収書ページが取れず注文詳細か失敗）` : ''}`;
+    status.textContent = `${done}件を表示しました${ng ? `（うち${ng}件は領収書ページが取れず注文詳細か失敗）` : ''}`
+      + (cssNg ? `\nAmazonのCSSが${cssNg}件読み込めませんでした。見た目が崩れていないか確かめてから保存してください` : '');
     btnPrint.disabled = btnPdf.disabled = false;
     setBusy(false);
   }
