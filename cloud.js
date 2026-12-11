@@ -2,6 +2,7 @@
 // 設定は chrome.storage.local（options.html で入力）、トークンも chrome.storage.local に置く。
 
 const DEFAULTS = {
+  localEnabled: true,
   driveEnabled: false,
   googleClientId: '',
   driveRoot: 'Amazon領収書',
@@ -200,7 +201,7 @@ async function freeeCompanies() {
   return (j.companies || []).map(c => ({ id: c.id, name: c.display_name || c.name || String(c.id) }));
 }
 
-async function uploadToFreee(blob, filename) {
+async function uploadToFreee(blob, filename, meta = {}) {
   const s = await getSettings();
   if (!s.freeeCompanyId) throw new Error('freee の事業所が選ばれていません');
   const info = parseName(filename);
@@ -213,7 +214,8 @@ async function uploadToFreee(blob, filename) {
   form.append('description', info.name.replace(/\.pdf$/, ''));
   form.append('receipt_metadatum_partner_name', 'Amazon');
   if (info.date) form.append('receipt_metadatum_issue_date', info.date);
-  if (info.amount != null) form.append('receipt_metadatum_amount', String(info.amount));
+  // 1注文に請求書が複数あると、ファイル名の金額は注文全体の額なので送らない
+  if (info.amount != null && !meta.noAmount) form.append('receipt_metadatum_amount', String(info.amount));
   form.append('document_type', info.isInvoice ? 'invoice' : 'receipt');
   const j = await freeeApi('/api/1/receipts', { method: 'POST', body: form });
   freeeSent[key] = j.receipt?.id || true;
@@ -221,15 +223,22 @@ async function uploadToFreee(blob, filename) {
   return 'ok';
 }
 
-// 設定で有効にした送り先へ送る。ローカル保存は済んでいる前提で、失敗は警告として返す。
-async function sendToCloud(blob, filename) {
+// 設定で有効にした送り先（Drive・freee）へ送る。入れた先と失敗を返す。
+async function sendToCloud(blob, filename, meta = {}) {
   const s = await getSettings();
-  const warns = [];
+  const saved = [], errors = [];
   if (s.driveEnabled) {
-    try { await uploadToDrive(blob, filename); } catch (e) { warns.push(`Drive: ${e.message || e}`); }
+    try { await uploadToDrive(blob, filename); saved.push('Google Drive'); } catch (e) { errors.push(`Drive: ${e.message || e}`); }
   }
   if (s.freeeEnabled) {
-    try { await uploadToFreee(blob, filename); } catch (e) { warns.push(`freee: ${e.message || e}`); }
+    try { await uploadToFreee(blob, filename, meta); saved.push('freee'); } catch (e) { errors.push(`freee: ${e.message || e}`); }
   }
-  return warns;
+  return { saved, errors };
+}
+
+// ダウンロードフォルダに保存しない設定のときは、どこかに入らなければ失敗にする
+function cloudResult(local, cloud) {
+  const saved = [...(local ? ['ダウンロード'] : []), ...cloud.saved];
+  if (!saved.length) return { ok: false, error: cloud.errors.join(' / ') || '保存先がありません（設定画面で選んでください）' };
+  return { ok: true, saved, warns: cloud.errors };
 }

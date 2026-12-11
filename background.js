@@ -12,13 +12,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const { data } = await chrome.debugger.sendCommand(target, 'Page.printToPDF', {
         printBackground: true, preferCSSPageSize: true,
       });
-      await chrome.downloads.download({
-        url: `data:application/pdf;base64,${data}`,
-        filename: msg.filename,
-        conflictAction: 'overwrite',
-      });
+      const { localEnabled } = await getSettings();
+      if (localEnabled) {
+        await chrome.downloads.download({
+          url: `data:application/pdf;base64,${data}`,
+          filename: msg.filename,
+          conflictAction: 'overwrite',
+        });
+      }
       if (attached) { await chrome.debugger.detach(target).catch(() => {}); attached = false; }
-      sendResponse({ ok: true, warns: await sendToCloud(b64ToBlob(data), msg.filename) });
+      sendResponse(cloudResult(localEnabled, await sendToCloud(b64ToBlob(data), msg.filename)));
     } catch (e) {
       sendResponse({ ok: false, error: String(e.message || e) });
     } finally {
@@ -28,16 +31,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
-// Amazonが発行した明細書／適格請求書のPDFをそのままダウンロードする（ブラウザのログイン状態で取得）。
+// Amazonが発行した明細書／適格請求書のPDFをそのまま保存する（ブラウザのログイン状態で取得）。
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.cmd !== 'download' || !sender.tab) return;
   let ok = false;
   try { ok = new URL(msg.url).origin === 'https://www.amazon.co.jp'; } catch {}
   if (!ok) { sendResponse({ ok: false, error: 'amazon.co.jp以外のURL' }); return; }
-  chrome.downloads.download({ url: msg.url, filename: msg.filename, conflictAction: 'overwrite' })
-    .then(waitForDownload)
-    .then(async () => sendResponse({ ok: true, warns: await sendDownloadedToCloud(msg.url, msg.filename) }),
-      e => sendResponse({ ok: false, error: String(e.message || e) }));
+  (async () => {
+    const { localEnabled } = await getSettings();
+    if (localEnabled) {
+      await waitForDownload(await chrome.downloads.download({ url: msg.url, filename: msg.filename, conflictAction: 'overwrite' }));
+    }
+    return cloudResult(localEnabled, await sendDownloadedToCloud(msg.url, msg.filename, { noAmount: !!msg.noAmount }));
+  })().then(sendResponse, e => sendResponse({ ok: false, error: String(e.message || e) }));
   return true;
 });
 
@@ -61,16 +67,16 @@ function waitForDownload(id) {
   });
 }
 
-// ダウンロードした明細書／適格請求書を、同じURLからもう一度取得して送る。
-async function sendDownloadedToCloud(url, filename) {
+// 明細書／適格請求書を同じURLから取得して Drive・freee へ送る。
+async function sendDownloadedToCloud(url, filename, meta) {
   const { driveEnabled, freeeEnabled } = await getSettings();
-  if (!driveEnabled && !freeeEnabled) return [];
+  if (!driveEnabled && !freeeEnabled) return { saved: [], errors: [] };
   try {
     const res = await fetch(url, { credentials: 'include' });
     if (!res.ok) throw new Error(`取得 ${res.status}`);
-    return sendToCloud(await res.blob(), filename);
+    return sendToCloud(await res.blob(), filename, meta);
   } catch (e) {
-    return [`送信用の取得に失敗（${e.message || e}）`];
+    return { saved: [], errors: [`送信用の取得に失敗（${e.message || e}）`] };
   }
 }
 

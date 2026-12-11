@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
-const FIELDS = ['driveEnabled', 'googleClientId', 'driveRoot', 'freeeEnabled', 'freeeClientId', 'freeeClientSecret', 'freeeCompanyId'];
-const DEFAULTS = { driveRoot: 'Amazon領収書' };
+const FIELDS = ['localEnabled', 'driveEnabled', 'googleClientId', 'driveRoot', 'freeeEnabled', 'freeeClientId', 'freeeClientSecret', 'freeeCompanyId'];
+const DEFAULTS = { localEnabled: true, driveRoot: 'Amazon領収書' };
 const msg = t => { $('msg').textContent = t; };
 const call = async cmd => {
   const r = await chrome.runtime.sendMessage({ cmd });
@@ -28,6 +28,7 @@ async function save() {
     const el = $(k);
     v[k] = el.type === 'checkbox' ? el.checked : el.value.trim();
   }
+  if (!v.localEnabled && !v.driveEnabled && !v.freeeEnabled) throw new Error('保存先を1つ以上選んでください');
   await chrome.storage.local.set(v);
 }
 
@@ -40,7 +41,7 @@ async function loadCompanies() {
   if (list.length === 1) sel.value = String(list[0].id);
 }
 
-$('save').onclick = async () => { await save(); msg('保存しました'); };
+$('save').onclick = async () => { try { await save(); msg('保存しました'); } catch (e) { msg(e.message); } };
 $('connectGoogle').onclick = async () => {
   try { await save(); await call('connect-google'); msg('Google に接続しました'); } catch (e) { msg(e.message); }
 };

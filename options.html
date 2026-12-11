@@ -17,6 +17,10 @@
 <body>
   <p>リダイレクトURL（Google と freee のアプリ設定に登録）:<br><code id="redirect"></code></p>
 
+  <h2>保存先</h2>
+  <label><input type="checkbox" id="localEnabled"> ダウンロードフォルダに保存する</label>
+  <p class="note">外すと、下で選んだ Google Drive・freee にだけ入れます。どちらにも入らなかったときは失敗として表示します。</p>
+
   <h2>Google Drive</h2>
   <label><input type="checkbox" id="driveEnabled"> 保存したPDFを Google Drive にも送る</label>
   <label>OAuth クライアントID<input type="text" id="googleClientId" placeholder="xxxx.apps.googleusercontent.com"></label>
