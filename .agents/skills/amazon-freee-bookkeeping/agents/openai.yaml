@@ -1,0 +1,4 @@
+interface:
+  display_name: "Amazon証憑のfreee整理"
+  short_description: "Amazonの領収書と請求書類を保存し、確認済みの既存取引に添付する"
+  default_prompt: "$amazon-freee-bookkeeping を使って、指定期間のAmazonの領収書と請求書類をfreeeに保存し、照合できた既存取引に添付してください。"
