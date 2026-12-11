@@ -28,6 +28,8 @@ Chrome ウェブストアには出していません。
 3. 右上の「デベロッパー モード」をオンにする
 4. 「パッケージ化されていない拡張機能を読み込む」で、展開したフォルダを選ぶ
 
+各権限の用途は [拡張機能の権限](docs/development.md#拡張機能の権限) を参照してください。
+
 ## 使い方
 
 1. amazon.co.jp にサインインして、[注文履歴](https://www.amazon.co.jp/your-orders/orders) を開く
@@ -37,6 +39,14 @@ Chrome ウェブストアには出していません。
    - **領収書を表示**：領収書を並べて表示。そこから「まとめて印刷」か「1件ずつPDF保存」
    - **適格請求書PDF**：明細書／適格請求書のPDFをそのまま保存
    - **CSV**：表示中の注文の一覧を保存
+
+11月の注文に絞り込んだパネル（サンプル）
+
+<img src="docs/order-filter.png" alt="3件の注文のうち11月の2件を選択したパネル" width="386">
+
+「領収書を表示」で選択した2件を並べた画面（サンプル）
+
+<img src="docs/receipt-preview.png" alt="2件の領収書と、まとめて印刷・1件ずつPDF保存のボタン" width="720">
 
 ## 保存先とファイル名
 
@@ -58,6 +68,8 @@ Chrome ウェブストアには出していません。
 - ダウンロードフォルダ（初期状態はこれだけオン）
 - Google Drive
 - freee
+
+<img src="docs/settings.png" alt="ダウンロードフォルダ、Google Drive、freee の保存先を設定する画面の初期状態" width="650">
 
 ダウンロードフォルダをオフにすると、PCには残さず Drive・freee にだけ入れます。
 
@@ -106,6 +118,10 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 - Amazon の画面が変わると動かなくなることがあります。
 - マーケットプレイスの出品者が発行する請求書は、Amazon の画面から依頼が必要なものがあり、その場合は保存されません。
 - Amazon、Amazon.co.jp は Amazon.com, Inc. またはその関連会社の商標です。
+
+## 開発
+
+テストの実行方法と配布用 ZIP の作成手順は [開発ドキュメント](docs/development.md) を参照してください。
 
 ## 免責事項
 
