@@ -20,13 +20,13 @@
 #arx-list .arx-title{color:#555;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #arx-list .arx-ng{color:#c00}
 #arx-view{position:fixed;inset:0;z-index:2147482000;background:#fff;overflow:auto;padding:24px}
-#arx-view .arx-receipt{max-width:900px;margin:0 auto 32px;padding-bottom:24px;border-bottom:2px dashed #ccc}
-#arx-view .arx-receipt h3{font:bold 14px sans-serif;color:#888;margin:0 0 8px}
+#arx-view .arx-receipt{margin:0 0 32px;padding-bottom:24px;border-bottom:2px dashed #ccc}
+#arx-view .arx-receipt > .arx-label{font:bold 14px sans-serif;color:#888;margin:0 0 8px}
 #arx-view .arx-close{position:sticky;top:0;float:right;z-index:1}
 @media print{
   body.arx-printing > *:not(#arx-view){display:none!important}
   body.arx-printing #arx-view{position:static;padding:0;overflow:visible}
-  body.arx-printing #arx-view .arx-close,body.arx-printing #arx-view .arx-receipt h3{display:none}
+  body.arx-printing #arx-view .arx-close,body.arx-printing #arx-view .arx-receipt > .arx-label{display:none}
   body.arx-printing #arx-view .arx-receipt{border:0;margin:0;padding:0;break-after:page}
   body.arx-printing #arx-view .arx-receipt:last-child{break-after:auto}
   body.arx-printing #arx-view .arx-receipt.arx-skip{display:none}
