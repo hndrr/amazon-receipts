@@ -63,7 +63,7 @@
         const invoiceMenus = [...new Set([
           ...$$('[data-a-popover]', card).map(e => { try { return JSON.parse(e.getAttribute('data-a-popover')).url; } catch { return ''; } }),
           ...$$('a[href]', card).map(a => a.getAttribute('href')),
-        ].filter(u => u && /invoice/i.test(u)))];
+        ].filter(u => u && (/invoice/i.test(u) || INVOICE_PDF.test(u))))];
         found.set(id, {
           id, date: ymd(d), total, dest, items,
           digital: id.startsWith('D01') || /Kindle版|デジタル|Prime Video|Audible/.test(t),
