@@ -97,6 +97,7 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 
 本ツールは電子帳簿保存法への対応を目的としたものではありません。保存したPDFを電子取引データとして保存する場合の要件は、国税庁の資料で確認してください。
 
+- [電子帳簿等保存制度特設サイト（国税庁）](https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/tokusetsu/index.htm)
 - [電子帳簿保存法一問一答【電子取引関係】](https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/07denshi/02.htm)
 
 ## 使う権限
