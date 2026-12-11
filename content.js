@@ -118,18 +118,22 @@
 
   // 領収書ページ自身のCSS。注文履歴ページに貼っても同じ見た目になるように持ってくる。
   function pageStyles(doc) {
-    return $$('link[rel~="stylesheet"][href],style', doc).map(e => e.tagName === 'STYLE'
-      ? { text: e.textContent }
-      : { href: new URL(e.getAttribute('href'), location.origin).href, media: e.getAttribute('media') || '' });
+    return $$('link[rel~="stylesheet"][href],style', doc).map(e => ({
+      ...(e.tagName === 'STYLE'
+        ? { text: e.textContent }
+        : { href: new URL(e.getAttribute('href'), location.origin).href }),
+      media: e.getAttribute('media') || '',
+    }));
   }
 
   function addStyles(view, styles) {
     let box = $('.arx-styles', view);
     if (!box) view.prepend(box = h('div', { class: 'arx-styles' }));
     for (const st of styles) {
-      const key = st.href || st.text;
+      const key = `${st.media}|${st.href || st.text}`;
       if ([...box.children].some(e => e.dataset.key === key)) continue;
-      const el = st.href ? h('link', { rel: 'stylesheet', href: st.href, ...(st.media ? { media: st.media } : {}) }) : h('style', {}, st.text);
+      const media = st.media ? { media: st.media } : {};
+      const el = st.href ? h('link', { rel: 'stylesheet', href: st.href, ...media }) : h('style', media, st.text);
       el.dataset.key = key;
       box.append(el);
     }
