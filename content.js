@@ -100,15 +100,39 @@
   }
 
   // ---------- 領収書の取得 ----------
-  function cleanReceipt(doc) {
+  // 領収書は証拠として使うので、Amazonのページを削らずにそのまま見せる（スクリプトなど動かないものだけ外す）。
+  // 注文詳細ページ（領収書が取れなかったときの代わり）は、ナビやおすすめを外して読みやすくする。
+  function cleanReceipt(doc, isReceipt) {
     const root = doc.body;
-    $$('script,noscript,iframe,link[rel="preload"],#navbar,#nav-belt,#nav-main,#nav-subnav,header,#navFooter,footer,.nav-footer,#rhf,[id^="rhf"],[data-cel-widget*="recommend"]', root).forEach(e => e.remove());
-    $$('h2,h3', root).filter(e => /閲覧履歴|おすすめ|こんな商品も/.test(e.textContent)).forEach(e => (e.closest('[class*="a-section"],[class*="a-box"],div') || e).remove());
+    $$('script,noscript,iframe,link[rel="preload"]', root).forEach(e => e.remove());
+    if (!isReceipt) {
+      $$('#navbar,#nav-belt,#nav-main,#nav-subnav,header,#navFooter,footer,.nav-footer,#rhf,[id^="rhf"],[data-cel-widget*="recommend"]', root).forEach(e => e.remove());
+      $$('h2,h3', root).filter(e => /閲覧履歴|おすすめ|こんな商品も/.test(e.textContent)).forEach(e => (e.closest('[class*="a-section"],[class*="a-box"],div') || e).remove());
+    }
     $$('img[src^="/"],a[href^="/"]', root).forEach(e => {
       const attr = e.tagName === 'IMG' ? 'src' : 'href';
       e.setAttribute(attr, new URL(e.getAttribute(attr), location.origin).href);
     });
     return root.innerHTML;
+  }
+
+  // 領収書ページ自身のCSS。注文履歴ページに貼っても同じ見た目になるように持ってくる。
+  function pageStyles(doc) {
+    return $$('link[rel~="stylesheet"][href],style', doc).map(e => e.tagName === 'STYLE'
+      ? { text: e.textContent }
+      : { href: new URL(e.getAttribute('href'), location.origin).href, media: e.getAttribute('media') || '' });
+  }
+
+  function addStyles(view, styles) {
+    let box = $('.arx-styles', view);
+    if (!box) view.prepend(box = h('div', { class: 'arx-styles' }));
+    for (const st of styles) {
+      const key = st.href || st.text;
+      if ([...box.children].some(e => e.dataset.key === key)) continue;
+      const el = st.href ? h('link', { rel: 'stylesheet', href: st.href, ...(st.media ? { media: st.media } : {}) }) : h('style', {}, st.text);
+      el.dataset.key = key;
+      box.append(el);
+    }
   }
 
   async function fetchReceipt(o) {
@@ -126,7 +150,7 @@
         const isReceipt = /領収書(?!等)|請求書/.test(t.replace(/注文の詳細[\s\S]*$/, ''));
         if (!isReceipt && i < tries.length - 1) continue;
         const billed = yen((t.match(/(?:ご請求額|この注文の合計|注文合計)\s*[:：]?\s*[￥¥]\s*[\d,]+/) || [])[0]);
-        return { html: cleanReceipt(doc), kind: isReceipt ? '領収書' : '注文詳細', billed, text: t };
+        return { html: cleanReceipt(doc, isReceipt), styles: pageStyles(doc), kind: isReceipt ? '領収書' : '注文詳細', billed, text: t };
       } catch (e) {
         if (/サインイン/.test(e.message)) throw e;
       }
@@ -312,13 +336,14 @@
     const worker = async () => {
       for (let o; (o = queue.shift());) {
         if (state.cancel) return;
-        const box = h('div', { class: 'arx-receipt', 'data-id': o.id }, h('h3', {}, `${o.date}　${o.id}　読み込み中…`));
+        const box = h('div', { class: 'arx-receipt', 'data-id': o.id }, h('div', { class: 'arx-label' }, `${o.date}　${o.id}　読み込み中…`));
         view.append(box);
         try {
           const r = await fetchReceipt(o);
           Object.assign(o, { kind: r.kind, billed: r.billed });
           if (!o.items.length) o.items = [];
-          box.innerHTML = `<h3></h3>${r.html}`;
+          if (r.styles) addStyles(view, r.styles);
+          box.innerHTML = `<div class="arx-label"></div>${r.html}`;
           box.firstChild.textContent = `${o.date}　${o.id}　${r.kind}${r.kind === '領収書' ? '' : '（領収書ページが見つからず）'}`;
         } catch (e) {
           box.firstChild.textContent = `${o.id}　${e.message}`;
