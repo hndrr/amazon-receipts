@@ -56,4 +56,8 @@ Chrome ウェブストアには出していません。
 - amazon.co.jp 専用です。ほかの国の Amazon では動きません。
 - Amazon の画面が変わると動かなくなることがあります。
 - マーケットプレイスの出品者が発行する請求書は、Amazon の画面から依頼が必要なものがあり、その場合は保存されません。
-- Amazon とは関係のない個人のツールです。
+- Amazon とは関係のない個人のツールです。Amazon、Amazon.co.jp は Amazon.com, Inc. またはその関連会社の商標です。
+
+## ライセンス
+
+[MIT License](LICENSE)
