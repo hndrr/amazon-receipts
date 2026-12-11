@@ -1,0 +1,102 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump (use "current" to release the current manifest version)
+        type: choice
+        options:
+          - current
+          - patch
+          - minor
+          - major
+        default: current
+      prerelease:
+        description: Mark as pre-release
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: amazon-receipts-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Resolve and bump version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync('manifest.json', 'utf8')).version")
+          if [ "$BUMP" != "current" ]; then
+            VERSION=$(node -e '
+              const [maj, min, pat] = process.argv[1].split(".").map(Number);
+              const b = process.argv[2];
+              console.log(b === "major" ? `${maj + 1}.0.0` : b === "minor" ? `${maj}.${min + 1}.0` : `${maj}.${min}.${pat + 1}`);
+            ' "$VERSION" "$BUMP")
+            node -e '
+              const fs = require("node:fs");
+              const src = fs.readFileSync("manifest.json", "utf8");
+              fs.writeFileSync("manifest.json", src.replace(/("version"\s*:\s*")[^"]*(")/, `$1${process.argv[1]}$2`));
+            ' "$VERSION"
+
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add manifest.json
+            git commit -m "chore(release): v${VERSION}"
+            git push origin HEAD:main
+          fi
+
+          if git rev-parse "refs/tags/v${VERSION}" >/dev/null 2>&1; then
+            echo "::error::Tag v${VERSION} already exists. Choose patch/minor/major."
+            exit 1
+          fi
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Package extension
+        run: node scripts/package.mjs
+
+      - name: Verify zip contents
+        run: |
+          zip_file=$(ls release/*.zip | head -n 1)
+          unzip -l "$zip_file"
+          unzip -Z1 "$zip_file" | grep -qx "manifest.json"
+
+      - name: Create GitHub Release and Tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TARGET_SHA: ${{ steps.version.outputs.sha }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          args=(
+            "v${VERSION}"
+            release/*.zip
+            --target "$TARGET_SHA"
+            --title "v${VERSION}"
+            --generate-notes
+          )
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${args[@]}"
