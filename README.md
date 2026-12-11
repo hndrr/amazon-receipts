@@ -60,7 +60,7 @@ Chrome ウェブストアには出していません。
 
 ## 謝辞
 
-[amzOrderHistoryFilter](https://github.com/furyutei/amzOrderHistoryFilter)（風柳さん）を参考にしました。感謝します。
+この拡張は、風柳(furyu)さんの [アマゾン注文履歴フィルタ (amzOrderHistoryFilter)](https://github.com/furyutei/amzOrderHistoryFilter)（MIT License）を参考にして作りました。ありがとうございます。
 
 ## ライセンス
 
