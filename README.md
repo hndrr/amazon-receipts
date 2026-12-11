@@ -28,6 +28,8 @@ Chrome ウェブストアには出していません。
 3. 右上の「デベロッパー モード」をオンにする
 4. 「パッケージ化されていない拡張機能を読み込む」で、展開したフォルダを選ぶ
 
+各権限の用途は [拡張機能の権限](docs/development.md#拡張機能の権限) を参照してください。
+
 ## 使い方
 
 1. amazon.co.jp にサインインして、[注文履歴](https://www.amazon.co.jp/your-orders/orders) を開く
@@ -37,6 +39,14 @@ Chrome ウェブストアには出していません。
    - **領収書を表示**：領収書を並べて表示。そこから「まとめて印刷」か「1件ずつPDF保存」
    - **適格請求書PDF**：明細書／適格請求書のPDFをそのまま保存
    - **CSV**：表示中の注文の一覧を保存
+
+11月の注文に絞り込んだパネル（サンプル）
+
+<img src="docs/order-filter.png" alt="3件の注文のうち11月の2件を選択したパネル" width="386">
+
+「領収書を表示」で選択した2件を並べた画面（サンプル）
+
+<img src="docs/receipt-preview.png" alt="2件の領収書と、まとめて印刷・1件ずつPDF保存のボタン" width="720">
 
 ## 保存先とファイル名
 
@@ -58,6 +68,8 @@ Chrome ウェブストアには出していません。
 - ダウンロードフォルダ（初期状態はこれだけオン）
 - Google Drive
 - freee
+
+<img src="docs/settings.png" alt="ダウンロードフォルダ、Google Drive、freee の保存先を設定する画面の初期状態" width="650">
 
 ダウンロードフォルダをオフにすると、PCには残さず Drive・freee にだけ入れます。
 
@@ -95,22 +107,10 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 
 ## 電子帳簿保存法について
 
-本ツールは電子帳簿保存法への対応を目的としたものではありません。保存したPDFを電子取引データとして保存する場合の要件は、国税庁の資料で確認してください。
+本ツールは、電子取引データとして保存する領収書・請求書の取得を補助するものです。電子帳簿保存法の保存要件（改ざん防止や検索要件など）を満たすことは保証しません。要件は国税庁の資料で確認してください。
 
 - [電子帳簿等保存制度特設サイト（国税庁）](https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/tokusetsu/index.htm)
 - [電子帳簿保存法一問一答【電子取引関係】](https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/07denshi/02.htm)
-
-## 使う権限
-
-| 権限 | 理由 |
-| --- | --- |
-| `https://www.amazon.co.jp/*` | 注文履歴・領収書・請求書を読み込むため |
-| `downloads` | PDF を保存するため |
-| `debugger` | 表示した領収書を PDF にするため（Chrome の印刷機能を使う）。保存中はブラウザ上部にデバッグ中の表示が出ます |
-| `identity` | Google・freee に接続するため（使うときだけ） |
-| `storage` | Google・freee の設定と接続情報を保存するため |
-| `https://www.googleapis.com/*` | Google Drive に送るため（使うときだけ） |
-| `https://accounts.secure.freee.co.jp/*`、`https://api.freee.co.jp/*` | freee に接続して送るため（使うときだけ） |
 
 ## 注意
 
@@ -121,17 +121,7 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 
 ## 開発
 
-```
-node --test tests/*.test.mjs
-node scripts/package.mjs
-```
-
-テストで見ているもの:
-
-- Google Drive・freee への送信（cloud.js）
-- manifest と zip の中身のずれ
-
-通信は偽物に差し替えていて、実際の Google・freee・Amazon にはつなぎません。
+テストの実行方法と配布用 ZIP の作成手順は [開発ドキュメント](docs/development.md) を参照してください。
 
 ## 免責事項
 
