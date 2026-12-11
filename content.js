@@ -1,0 +1,300 @@
+// Amazon領収書ツール：注文履歴ページの中で、注文を集めて絞り込み、領収書をまとめて表示・印刷・PDF保存する。
+// 通信先は amazon.co.jp（このページと同じサイト）だけ。別タブは開かない。
+(() => {
+  if (window.top !== window || document.getElementById('arx-panel')) return;
+
+  // ---------- 小物 ----------
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+  const h = (tag, attrs = {}, ...kids) => {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) if (kid != null) el.append(kid);
+    return el;
+  };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const yen = s => { const m = String(s || '').match(/[￥¥]\s*([\d,]+)/); return m ? +m[1].replace(/,/g, '') : null; };
+  const ORDER_ID = /\b(?:\d{3}|D01)-\d{7}-\d{7}\b/g;
+  const DATE = /(\d{4})年(\d{1,2})月(\d{1,2})日/;
+  const ymd = m => `${m[1]}${m[2].padStart(2, '0')}${m[3].padStart(2, '0')}`;
+  const text = el => (el?.innerText ?? el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+  async function getDoc(url) {
+    const res = await fetch(url, { credentials: 'include' });
+    const html = await res.text();
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    if (/\/ap\/signin/.test(res.url) || doc.querySelector('form[name="signIn"]')) throw new Error('サインインが必要です');
+    return { doc, url: res.url };
+  }
+
+  // ---------- 注文一覧の読み取り ----------
+  // クラス名に頼らず、「注文番号を1つだけ含む一番大きな要素」を1件の注文として扱う。
+  function cardFor(node) {
+    let el = node.parentElement, best = el;
+    while (el && el !== el.ownerDocument.body) {
+      const ids = new Set(el.textContent.match(ORDER_ID) || []);
+      if (ids.size > 1) break;
+      best = el;
+      el = el.parentElement;
+    }
+    return best;
+  }
+
+  function parseOrders(doc) {
+    const found = new Map();
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) {
+      for (const id of n.nodeValue.match(ORDER_ID) || []) {
+        if (found.has(id)) continue;
+        const card = cardFor(n);
+        const t = card.textContent.replace(/\s+/g, ' ');
+        const d = t.match(DATE);
+        if (!d) continue;
+        const total = yen((t.match(/合計\s*[￥¥]\s*[\d,]+/) || [])[0]);
+        const label = $$('*', card).find(e => e.children.length === 0 && e.textContent.trim() === 'お届け先');
+        const dest = (text(label?.nextElementSibling) || text(label?.parentElement?.nextElementSibling)).slice(0, 30);
+        const items = [...new Set($$('a[href*="/dp/"],a[href*="/gp/product/"]', card).map(text).filter(s => s.length > 1))];
+        const receiptLink = $$('a', card).find(a => /領収書/.test(a.textContent))?.getAttribute('href') || '';
+        found.set(id, {
+          id, date: ymd(d), total, dest, items,
+          digital: id.startsWith('D01') || /Kindle版|デジタル|Prime Video|Audible/.test(t),
+          reservation: /予約/.test(t),
+          receiptLink,
+          search: `${id} ${t}`,
+        });
+      }
+    }
+    return [...found.values()];
+  }
+
+  function listUrl(period, start) {
+    const u = new URL('/your-orders/orders', location.origin);
+    u.searchParams.set('timeFilter', period);
+    u.searchParams.set('startIndex', start);
+    return u.href;
+  }
+
+  async function collect(period, onPage) {
+    const all = new Map();
+    for (let start = 0; start < 5000; start += 10) {
+      if (state.cancel) throw new Error('中止しました');
+      const { doc } = await getDoc(listUrl(period, start));
+      const orders = parseOrders(doc);
+      const before = all.size;
+      orders.forEach(o => all.has(o.id) || all.set(o.id, o));
+      const totalCount = +(doc.body.textContent.match(/(\d+)\s*件の注文/) || [])[1] || 0;
+      onPage(all.size, totalCount);
+      if (all.size === before || (totalCount && all.size >= totalCount)) break;
+      await sleep(600);
+    }
+    return [...all.values()].sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  // ---------- 領収書の取得 ----------
+  function cleanReceipt(doc) {
+    const root = doc.body;
+    $$('script,noscript,iframe,link[rel="preload"],#navbar,#nav-belt,#nav-main,#nav-subnav,header,#navFooter,footer,.nav-footer,#rhf,[id^="rhf"],[data-cel-widget*="recommend"]', root).forEach(e => e.remove());
+    $$('h2,h3', root).filter(e => /閲覧履歴|おすすめ|こんな商品も/.test(e.textContent)).forEach(e => (e.closest('[class*="a-section"],[class*="a-box"],div') || e).remove());
+    $$('img[src^="/"],a[href^="/"]', root).forEach(e => {
+      const attr = e.tagName === 'IMG' ? 'src' : 'href';
+      e.setAttribute(attr, new URL(e.getAttribute(attr), location.origin).href);
+    });
+    return root.innerHTML;
+  }
+
+  async function fetchReceipt(o) {
+    const tries = [
+      `/gp/css/summary/print.html?orderID=${o.id}`,
+      o.receiptLink,
+      `/your-orders/order-details?orderID=${o.id}`,
+    ].filter(Boolean);
+    for (const [i, path] of tries.entries()) {
+      try {
+        const { doc } = await getDoc(new URL(path, location.origin).href);
+        const t = doc.body.textContent.replace(/\s+/g, ' ');
+        if (!t.includes(o.id)) continue;
+        // 注文詳細ページにも「領収書等」リンクがあるので、それは数えない
+        const isReceipt = /領収書(?!等)|請求書/.test(t.replace(/注文の詳細[\s\S]*$/, ''));
+        if (!isReceipt && i < tries.length - 1) continue;
+        const billed = yen((t.match(/(?:ご請求額|この注文の合計|注文合計)\s*[:：]?\s*[￥¥]\s*[\d,]+/) || [])[0]);
+        return { html: cleanReceipt(doc), kind: isReceipt ? '領収書' : '注文詳細', billed, text: t };
+      } catch (e) {
+        if (/サインイン/.test(e.message)) throw e;
+      }
+    }
+    return { html: '<p style="color:#c00">取得できませんでした</p>', kind: '失敗', billed: null, text: '' };
+  }
+
+  // ---------- 画面 ----------
+  const state = { orders: [], cancel: false, busy: false };
+  const thisYear = new Date().getFullYear();
+
+  const periodSel = h('select', {},
+    ...Array.from({ length: thisYear - 2009 }, (_, i) => h('option', { value: `year-${thisYear - i}` }, `${thisYear - i}年`)),
+    h('option', { value: 'months-3' }, '過去3か月'));
+  const monthSel = h('select', {}, h('option', { value: '' }, '全月'), ...Array.from({ length: 12 }, (_, i) => h('option', { value: String(i + 1).padStart(2, '0') }, `${i + 1}月`)));
+  const chk = (label, on = true) => { const c = h('input', { type: 'checkbox', checked: on }); return [c, h('label', {}, c, label)]; };
+  const [cDig, lDig] = chk('デジタル');
+  const [cNon, lNon] = chk('デジタル以外');
+  const [cRes, lRes] = chk('予約分');
+  const [cZero, lZero] = chk('合計¥0');
+  const destSel = h('select', {}, h('option', { value: '' }, 'お届け先：全て'));
+  const kw = h('input', { type: 'text', placeholder: 'キーワード・注文番号（空白区切りでAND）' });
+  const [cExcl, lExcl] = chk('除外', false);
+  const status = h('div', { id: 'arx-status' }, '期間を選んで「読み込み」を押してください');
+  const bar = h('div');
+  const list = h('div', { id: 'arx-list' });
+  const btnLoad = h('button', { class: 'arx-primary', onclick: load }, '読み込み');
+  const btnStop = h('button', { onclick: () => (state.cancel = true), disabled: true }, '中止');
+  const btnAll = h('button', { onclick: () => toggleAll(true) }, '全選択');
+  const btnNone = h('button', { onclick: () => toggleAll(false) }, '全解除');
+  const btnShow = h('button', { class: 'arx-primary', onclick: showReceipts, disabled: true }, '領収書を表示');
+  const btnCsv = h('button', { onclick: csv, disabled: true }, 'CSV');
+
+  const panel = h('div', { id: 'arx-panel' },
+    h('header', { onclick: e => e.target.tagName !== 'BUTTON' && panel.classList.toggle('arx-min') }, h('span', {}, 'Amazon領収書ツール')),
+    h('div', { class: 'arx-body' },
+      h('div', { class: 'arx-row' }, periodSel, btnLoad, btnStop),
+      h('div', { id: 'arx-progress' }, bar),
+      status,
+      h('div', { class: 'arx-row' }, monthSel, destSel),
+      h('div', { class: 'arx-row' }, lDig, lNon, lRes, lZero),
+      h('div', { class: 'arx-row' }, kw, lExcl),
+      h('div', { class: 'arx-row' }, btnAll, btnNone),
+      list,
+      h('div', { class: 'arx-row' }, btnShow, btnCsv)));
+  document.body.append(panel);
+  [monthSel, destSel, cDig, cNon, cRes, cZero, cExcl].forEach(e => e.addEventListener('change', render));
+  kw.addEventListener('input', render);
+
+  const progress = (done, total) => { bar.style.width = total ? `${Math.min(100, (100 * done) / total)}%` : '0'; };
+  const setBusy = b => { state.busy = b; btnLoad.disabled = b; btnStop.disabled = !b; btnShow.disabled = b || !visible().length; btnCsv.disabled = b || !state.orders.length; };
+
+  async function load() {
+    state.cancel = false; setBusy(true); list.textContent = '';
+    try {
+      state.orders = await collect(periodSel.value, (n, total) => {
+        status.textContent = `注文を読み込み中… ${n}${total ? ` / ${total}` : ''}件`;
+        progress(n, total);
+      });
+      const dests = [...new Set(state.orders.map(o => o.dest).filter(Boolean))];
+      destSel.replaceChildren(h('option', { value: '' }, 'お届け先：全て'), ...dests.map(d => h('option', { value: d }, d)));
+      state.orders.forEach(o => (o.checked = true));
+      if (!state.orders.length) status.textContent = 'この期間の注文は見つかりませんでした';
+    } catch (e) {
+      status.textContent = `中断：${e.message}`;
+    } finally {
+      setBusy(false); render();
+    }
+  }
+
+  function visible() {
+    const words = kw.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return state.orders.filter(o => {
+      if (monthSel.value && o.date.slice(4, 6) !== monthSel.value) return false;
+      if (o.digital ? !cDig.checked : !cNon.checked) return false;
+      if (o.reservation && !cRes.checked) return false;
+      if (o.total === 0 && !cZero.checked) return false;
+      if (destSel.value && o.dest !== destSel.value) return false;
+      if (words.length) {
+        const hit = words.every(w => o.search.toLowerCase().includes(w));
+        if (hit === cExcl.checked) return false;
+      }
+      return true;
+    });
+  }
+
+  function render() {
+    const v = visible();
+    const d = v.filter(o => o.digital).length;
+    if (state.orders.length && !state.busy) status.textContent = `${state.orders.length}件中 ${v.length}件を表示（デジタル${d}・デジタル以外${v.length - d}）`;
+    list.replaceChildren(...v.map(o => {
+      const c = h('input', { type: 'checkbox', checked: o.checked, onchange: () => { o.checked = c.checked; updateButtons(); } });
+      return h('label', {}, c, h('div', { class: 'arx-meta' },
+        h('div', {}, `${o.date.slice(0, 4)}/${o.date.slice(4, 6)}/${o.date.slice(6)}　${o.total == null ? '-' : '¥' + o.total.toLocaleString()}　${o.digital ? 'デジタル' : ''}`),
+        h('div', { class: 'arx-title' }, o.items.join(' / ') || o.id)));
+    }));
+    updateButtons();
+  }
+  const selected = () => visible().filter(o => o.checked);
+  const updateButtons = () => { btnShow.disabled = state.busy || !selected().length; btnCsv.disabled = state.busy || !state.orders.length; };
+  function toggleAll(on) { visible().forEach(o => (o.checked = on)); render(); }
+
+  // ---------- 領収書表示・印刷・PDF ----------
+  async function showReceipts() {
+    const targets = selected();
+    state.cancel = false; setBusy(true);
+    const view = h('div', { id: 'arx-view' });
+    const btnPrint = h('button', { class: 'arx-primary', disabled: true, onclick: () => { document.body.classList.add('arx-printing'); print(); document.body.classList.remove('arx-printing'); } }, 'まとめて印刷');
+    const btnPdf = h('button', { disabled: true, onclick: () => savePdfs(view, targets, btnPdf) }, '1件ずつPDF保存');
+    const btnClose = h('button', { onclick: () => { state.cancel = true; view.remove(); setBusy(false); } }, '閉じる');
+    view.append(h('div', { class: 'arx-close' }, btnPrint, ' ', btnPdf, ' ', btnClose));
+    document.body.append(view);
+    let done = 0;
+    const queue = [...targets];
+    const worker = async () => {
+      for (let o; (o = queue.shift());) {
+        if (state.cancel) return;
+        const box = h('div', { class: 'arx-receipt', 'data-id': o.id }, h('h3', {}, `${o.date}　${o.id}　読み込み中…`));
+        view.append(box);
+        try {
+          const r = await fetchReceipt(o);
+          Object.assign(o, { kind: r.kind, billed: r.billed });
+          if (!o.items.length) o.items = [];
+          box.innerHTML = `<h3></h3>${r.html}`;
+          box.firstChild.textContent = `${o.date}　${o.id}　${r.kind}${r.kind === '領収書' ? '' : '（領収書ページが見つからず）'}`;
+        } catch (e) {
+          box.firstChild.textContent = `${o.id}　${e.message}`;
+          if (/サインイン/.test(e.message)) state.cancel = true;
+        }
+        status.textContent = `領収書を読み込み中… ${++done} / ${targets.length}`;
+        progress(done, targets.length);
+        await sleep(400);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    // 画面上の並びを注文日順にそろえる
+    targets.forEach(o => { const b = $(`.arx-receipt[data-id="${o.id}"]`, view); if (b) view.append(b); });
+    const ng = targets.filter(o => o.kind !== '領収書').length;
+    status.textContent = `${done}件を表示しました${ng ? `（うち${ng}件は領収書ページが取れず注文詳細か失敗）` : ''}`;
+    btnPrint.disabled = btnPdf.disabled = false;
+    setBusy(false);
+  }
+
+  async function savePdfs(view, targets, btn) {
+    btn.disabled = true;
+    const boxes = $$('.arx-receipt', view);
+    document.body.classList.add('arx-printing');
+    let ok = 0;
+    const failed = [];
+    for (const [i, box] of boxes.entries()) {
+      const o = targets.find(t => t.id === box.dataset.id);
+      if (!o || o.kind === '失敗') { failed.push(box.dataset.id); continue; }
+      boxes.forEach(b => b.classList.toggle('arx-skip', b !== box));
+      const amount = o.billed ?? o.total ?? 0;
+      const filename = `amazon_receipts_${o.date.slice(0, 4)}/${o.date}_Amazon_${o.id}_${amount}${o.kind === '領収書' ? '' : '_注文詳細'}.pdf`;
+      status.textContent = `PDF保存中… ${i + 1} / ${boxes.length}`;
+      const res = await chrome.runtime.sendMessage({ cmd: 'pdf', filename });
+      if (res?.ok) ok++; else failed.push(`${o.id}（${res?.error || '不明'}）`);
+      await sleep(300);
+    }
+    boxes.forEach(b => b.classList.remove('arx-skip'));
+    document.body.classList.remove('arx-printing');
+    status.textContent = `PDFを${ok}件保存しました（ダウンロードフォルダのamazon_receipts_年）${failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : ''}`;
+    btn.disabled = false;
+  }
+
+  // ---------- CSV ----------
+  function csv() {
+    const rows = [['注文日', '注文番号', '種別', '合計', 'ご請求額', 'お届け先', '商品名', '領収書']];
+    visible().forEach(o => rows.push([o.date, o.id, o.digital ? 'デジタル' : 'デジタル以外', o.total ?? '', o.billed ?? '', o.dest, o.items.join(' / '), o.kind || '']));
+    const body = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + body], { type: 'text/csv' })), download: `amazon_orders_${periodSel.value}.csv` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+})();
