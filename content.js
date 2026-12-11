@@ -133,17 +133,19 @@
   const state = { orders: [], cancel: false, busy: false };
   const thisYear = new Date().getFullYear();
 
-  const periodSel = h('select', {},
+  // Chromeの自動入力（カード番号・有効期限の予測）とパスワードマネージャーの候補を出さない
+  const noFill = name => ({ name: `arx-${name}`, autocomplete: 'off', 'data-lpignore': 'true', 'data-1p-ignore': 'true', 'data-bwignore': 'true', 'data-form-type': 'other' });
+  const periodSel = h('select', noFill('period'),
     ...Array.from({ length: thisYear - 2009 }, (_, i) => h('option', { value: `year-${thisYear - i}` }, `${thisYear - i}年`)),
     h('option', { value: 'months-3' }, '過去3か月'));
-  const monthSel = h('select', {}, h('option', { value: '' }, '全月'), ...Array.from({ length: 12 }, (_, i) => h('option', { value: String(i + 1).padStart(2, '0') }, `${i + 1}月`)));
+  const monthSel = h('select', noFill('filter-month'), h('option', { value: '' }, '全月'), ...Array.from({ length: 12 }, (_, i) => h('option', { value: String(i + 1).padStart(2, '0') }, `${i + 1}月`)));
   const chk = (label, on = true) => { const c = h('input', { type: 'checkbox', checked: on }); return [c, h('label', {}, c, label)]; };
   const [cDig, lDig] = chk('デジタル');
   const [cNon, lNon] = chk('デジタル以外');
   const [cRes, lRes] = chk('予約分');
   const [cZero, lZero] = chk('合計¥0');
-  const destSel = h('select', {}, h('option', { value: '' }, 'お届け先：全て'));
-  const kw = h('input', { type: 'text', placeholder: 'キーワード・注文番号（空白区切りでAND）' });
+  const destSel = h('select', noFill('dest'), h('option', { value: '' }, 'お届け先：全て'));
+  const kw = h('input', { type: 'text', ...noFill('query'), placeholder: 'キーワード・注文ID（空白区切りでAND）' });
   const [cExcl, lExcl] = chk('除外', false);
   const status = h('div', { id: 'arx-status' }, '期間を選んで「読み込み」を押してください');
   const bar = h('div');
