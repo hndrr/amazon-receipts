@@ -45,6 +45,28 @@ Chrome ウェブストアには出していません。
 
 領収書ページが取れず注文詳細ページで代わりにしたものは、末尾に `_注文詳細` が付きます。
 
+## Google Drive・freee にも送る（任意）
+
+ダウンロードに加えて、保存したPDFを Google Drive と freee ファイルボックスにも送れます。どちらも初期状態では無効です。拡張の「オプション」画面で設定します。
+
+どちらも自分で作った接続用アプリ（OAuth クライアント）を使います。リダイレクトURLはオプション画面に出ている `https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/` です。
+
+**Google Drive**
+
+1. Google Cloud でプロジェクトを作り、Google Drive API を有効にする
+2. 「OAuth クライアント ID」を種類「ウェブ アプリケーション」で作り、承認済みのリダイレクト URI に上のURLを入れる
+3. オプション画面にクライアントIDを入れて「Google に接続」
+
+送り先は `<フォルダ名>/<年>/<月>/` です（初期値は `Amazon領収書`）。権限を「この拡張で作ったファイルだけ」（drive.file）にしているので、もとからあるフォルダには入れられません。同じ名前のファイルがあれば送りません。
+
+**freee**
+
+1. freee アプリストアの開発者ページでアプリを作り、コールバックURLに上のURLを入れ、ファイルボックスの書き込みを許可する
+2. オプション画面に Client ID と Client Secret を入れて「freee に接続」し、事業所を選ぶ
+
+日付・金額・取引先（Amazon）・種類（領収書か適格請求書）を付けて送ります。一度送ったファイルは送りません。freee のプランによってはファイルボックスに入れられる数に上限があります（スターターは月5件）。
+
+送れなかったときは、ダウンロードはそのままで、パネルに理由が出ます。
 ## 改ざん防止（電子帳簿保存法）
 
 保存したPDFを電子取引データとして保存するには、改ざん防止の対応が別に必要です。個人事業者向けの事務処理規程のひな形を [docs/事務処理規程.md](docs/事務処理規程.md) に置いています。書き換えて備え付け、規程どおりに保存してください。
@@ -56,6 +78,10 @@ Chrome ウェブストアには出していません。
 | `https://www.amazon.co.jp/*` | 注文履歴・領収書・請求書を読み込むため |
 | `downloads` | PDF を保存するため |
 | `debugger` | 表示した領収書を PDF にするため（Chrome の印刷機能を使う）。保存中はブラウザ上部にデバッグ中の表示が出ます |
+| `identity` | Google・freee に接続するため（使うときだけ） |
+| `storage` | Google・freee の設定と接続情報を保存するため |
+| `https://www.googleapis.com/*` | Google Drive に送るため（使うときだけ） |
+| `https://accounts.secure.freee.co.jp/*`、`https://api.freee.co.jp/*` | freee に接続して送るため（使うときだけ） |
 
 ## 注意
 
@@ -63,6 +89,15 @@ Chrome ウェブストアには出していません。
 - Amazon の画面が変わると動かなくなることがあります。
 - マーケットプレイスの出品者が発行する請求書は、Amazon の画面から依頼が必要なものがあり、その場合は保存されません。
 - Amazon とは関係のない個人のツールです。Amazon、Amazon.co.jp は Amazon.com, Inc. またはその関連会社の商標です。
+
+## 開発
+
+```
+node --test tests/*.test.mjs
+node scripts/package.mjs
+```
+
+テストは Google Drive・freee への送信（cloud.js）と、manifest と zip の中身のずれを見ます。通信は偽物に差し替えていて、実際の Google・freee・Amazon にはつなぎません。
 
 ## 謝辞
 

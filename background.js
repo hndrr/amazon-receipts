@@ -1,3 +1,5 @@
+importScripts('cloud.js');
+
 // 開いている注文履歴タブ自身をPDFにして保存する（別タブは開かない）。
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.cmd !== 'pdf' || !sender.tab) return;
@@ -15,7 +17,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         filename: msg.filename,
         conflictAction: 'overwrite',
       });
-      sendResponse({ ok: true });
+      if (attached) { await chrome.debugger.detach(target).catch(() => {}); attached = false; }
+      sendResponse({ ok: true, warns: await sendToCloud(b64ToBlob(data), msg.filename) });
     } catch (e) {
       sendResponse({ ok: false, error: String(e.message || e) });
     } finally {
@@ -33,7 +36,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!ok) { sendResponse({ ok: false, error: 'amazon.co.jp以外のURL' }); return; }
   chrome.downloads.download({ url: msg.url, filename: msg.filename, conflictAction: 'overwrite' })
     .then(waitForDownload)
-    .then(() => sendResponse({ ok: true }), e => sendResponse({ ok: false, error: String(e.message || e) }));
+    .then(async () => sendResponse({ ok: true, warns: await sendDownloadedToCloud(msg.url, msg.filename) }),
+      e => sendResponse({ ok: false, error: String(e.message || e) }));
   return true;
 });
 
@@ -56,3 +60,30 @@ function waitForDownload(id) {
     chrome.downloads.search({ id }).then(([item]) => check(item));
   });
 }
+
+// ダウンロードした明細書／適格請求書を、同じURLからもう一度取得して送る。
+async function sendDownloadedToCloud(url, filename) {
+  const { driveEnabled, freeeEnabled } = await getSettings();
+  if (!driveEnabled && !freeeEnabled) return [];
+  try {
+    const res = await fetch(url, { credentials: 'include' });
+    if (!res.ok) throw new Error(`取得 ${res.status}`);
+    return sendToCloud(await res.blob(), filename);
+  } catch (e) {
+    return [`送信用の取得に失敗（${e.message || e}）`];
+  }
+}
+
+// 設定画面からの操作
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  const actions = {
+    'connect-google': async () => { await chrome.storage.local.remove('googleToken'); await googleToken(true); },
+    'connect-freee': () => connectFreee(),
+    'freee-companies': () => freeeCompanies(),
+    'disconnect': () => chrome.storage.local.remove(['googleToken', 'freeeToken']),
+  };
+  const fn = actions[msg.cmd];
+  if (!fn || !sender.url?.startsWith(chrome.runtime.getURL('options.html'))) return;
+  fn().then(data => sendResponse({ ok: true, data }), e => sendResponse({ ok: false, error: String(e.message || e) }));
+  return true;
+});

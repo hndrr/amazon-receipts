@@ -173,7 +173,7 @@
     const targets = selected();
     state.cancel = false; setBusy(true);
     let files = 0;
-    const none = [], failed = [];
+    const none = [], failed = [], warns = [];
     try {
       for (const [i, o] of targets.entries()) {
         if (state.cancel) break;
@@ -186,12 +186,14 @@
           const filename = `amazon_receipts_${o.date.slice(0, 4)}/${o.date}_Amazon_${o.id}_${amount}_適格請求書${links.length > 1 ? `_${n + 1}` : ''}.pdf`;
           const res = await chrome.runtime.sendMessage({ cmd: 'download', url, filename });
           if (res?.ok) files++; else failed.push(`${o.id}（${res?.error || '不明'}）`);
+          if (res?.warns?.length) warns.push(`${o.id}（${res.warns.join(' / ')}）`);
         }
         await sleep(500);
       }
       status.textContent = `明細書／適格請求書を${files}件保存しました（ダウンロードフォルダのamazon_receipts_年）`
         + (none.length ? `\n見つからなかった注文：${none.length}件（${none.slice(0, 5).join(', ')}${none.length > 5 ? ' ほか' : ''}）` : '')
-        + (failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : '');
+        + (failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : '')
+        + (warns.length ? `\n送れなかったもの：${warns.join(', ')}` : '');
     } catch (e) {
       status.textContent = `中断：${e.message}`;
     } finally {
@@ -343,7 +345,7 @@
     const boxes = $$('.arx-receipt', view);
     document.body.classList.add('arx-printing');
     let ok = 0;
-    const failed = [];
+    const failed = [], warns = [];
     for (const [i, box] of boxes.entries()) {
       const o = targets.find(t => t.id === box.dataset.id);
       if (!o || o.kind === '失敗') { failed.push(box.dataset.id); continue; }
@@ -353,11 +355,12 @@
       status.textContent = `PDF保存中… ${i + 1} / ${boxes.length}`;
       const res = await chrome.runtime.sendMessage({ cmd: 'pdf', filename });
       if (res?.ok) ok++; else failed.push(`${o.id}（${res?.error || '不明'}）`);
+      if (res?.warns?.length) warns.push(`${o.id}（${res.warns.join(' / ')}）`);
       await sleep(300);
     }
     boxes.forEach(b => b.classList.remove('arx-skip'));
     document.body.classList.remove('arx-printing');
-    status.textContent = `PDFを${ok}件保存しました（ダウンロードフォルダのamazon_receipts_年）${failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : ''}`;
+    status.textContent = `PDFを${ok}件保存しました（ダウンロードフォルダのamazon_receipts_年）${failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : ''}${warns.length ? `\n送れなかったもの：${warns.join(', ')}` : ''}`;
     btn.disabled = false;
   }
 

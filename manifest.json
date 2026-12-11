@@ -1,19 +1,42 @@
 {
   "manifest_version": 3,
   "name": "Amazon領収書ツール",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "amazon.co.jpの注文履歴ページで、期間・種別・キーワードで絞り込んだ注文の領収書をまとめて表示・印刷・PDF保存する（自分用）",
-  "permissions": ["debugger", "downloads"],
-  "host_permissions": ["https://www.amazon.co.jp/*"],
-  "background": { "service_worker": "background.js" },
-  "content_scripts": [{
-    "matches": [
-      "https://www.amazon.co.jp/your-orders/orders*",
-      "https://www.amazon.co.jp/gp/your-account/order-history*",
-      "https://www.amazon.co.jp/gp/css/order-history*"
-    ],
-    "js": ["content.js"],
-    "css": ["content.css"],
-    "run_at": "document_idle"
-  }]
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3yrZEscBtZrEKOJkpu0Y+rCBnxOSMjIhixP8tUTwfLBCPdC6ffltjs2yie+uvD4TwMPwOA/I/NJgRCbArE7NMi/osvHqq576r6T0EPAmW9nksaoBsInElsHcyQSTS5mB6kq/E9O+LUdR7EQIQ1u7hwXggFowUel7vJAK2+YUygLe/J5CE0lQx62SSAVk3BuRW0FheCCzDUwyWGnvc7a6+6kOKFuksYOrmuP5mKMuwUJczHAZrlr6YeD7efhmH8M5IaUW3x2AP/hu0awFjxA0+BCbQwn/zRvW55El2kqeBesG/xynsWfQAD551dG24Wi5i0zG2TlqMJQ8fa1y+lLRKwIDAQAB",
+  "permissions": [
+    "debugger",
+    "downloads",
+    "identity",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.amazon.co.jp/*",
+    "https://www.googleapis.com/*",
+    "https://accounts.secure.freee.co.jp/*",
+    "https://api.freee.co.jp/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.amazon.co.jp/your-orders/orders*",
+        "https://www.amazon.co.jp/gp/your-account/order-history*",
+        "https://www.amazon.co.jp/gp/css/order-history*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
 }
