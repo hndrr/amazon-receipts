@@ -21,6 +21,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Run tests
+        run: node --test tests/*.test.mjs
+
       - name: Package extension
         run: node scripts/package.mjs
 

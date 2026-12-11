@@ -1,3 +1,5 @@
+importScripts('cloud.js');
+
 // 開いている注文履歴タブ自身をPDFにして保存する（別タブは開かない）。
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.cmd !== 'pdf' || !sender.tab) return;
@@ -10,12 +12,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const { data } = await chrome.debugger.sendCommand(target, 'Page.printToPDF', {
         printBackground: true, preferCSSPageSize: true,
       });
-      await chrome.downloads.download({
-        url: `data:application/pdf;base64,${data}`,
-        filename: msg.filename,
-        conflictAction: 'overwrite',
-      });
-      sendResponse({ ok: true });
+      const { localEnabled } = await getSettings();
+      if (localEnabled) {
+        await chrome.downloads.download({
+          url: `data:application/pdf;base64,${data}`,
+          filename: msg.filename,
+          conflictAction: 'overwrite',
+        });
+      }
+      if (attached) { await chrome.debugger.detach(target).catch(() => {}); attached = false; }
+      sendResponse(cloudResult(localEnabled, await sendToCloud(b64ToBlob(data), msg.filename)));
     } catch (e) {
       sendResponse({ ok: false, error: String(e.message || e) });
     } finally {
@@ -25,15 +31,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
-// Amazonが発行した明細書／適格請求書のPDFをそのままダウンロードする（ブラウザのログイン状態で取得）。
+// Amazonが発行した明細書／適格請求書のPDFをそのまま保存する（ブラウザのログイン状態で取得）。
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.cmd !== 'download' || !sender.tab) return;
   let ok = false;
   try { ok = new URL(msg.url).origin === 'https://www.amazon.co.jp'; } catch {}
   if (!ok) { sendResponse({ ok: false, error: 'amazon.co.jp以外のURL' }); return; }
-  chrome.downloads.download({ url: msg.url, filename: msg.filename, conflictAction: 'overwrite' })
-    .then(waitForDownload)
-    .then(() => sendResponse({ ok: true }), e => sendResponse({ ok: false, error: String(e.message || e) }));
+  (async () => {
+    const { localEnabled } = await getSettings();
+    if (localEnabled) {
+      await waitForDownload(await chrome.downloads.download({ url: msg.url, filename: msg.filename, conflictAction: 'overwrite' }));
+    }
+    return cloudResult(localEnabled, await sendDownloadedToCloud(msg.url, msg.filename, { noAmount: !!msg.noAmount }));
+  })().then(sendResponse, e => sendResponse({ ok: false, error: String(e.message || e) }));
   return true;
 });
 
@@ -56,3 +66,29 @@ function waitForDownload(id) {
     chrome.downloads.search({ id }).then(([item]) => check(item));
   });
 }
+
+// 明細書／適格請求書を同じURLから取得して Drive・freee へ送る。
+async function sendDownloadedToCloud(url, filename, meta) {
+  const { driveEnabled, freeeEnabled } = await getSettings();
+  if (!driveEnabled && !freeeEnabled) return { saved: [], errors: [] };
+  try {
+    const blob = await pdfFrom(await fetch(url, { credentials: 'include' }));
+    return sendToCloud(blob, filename, meta);
+  } catch (e) {
+    return { saved: [], errors: [`送信用の取得に失敗（${e.message || e}）`] };
+  }
+}
+
+// 設定画面からの操作
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  const actions = {
+    'connect-google': async () => { await chrome.storage.local.remove('googleToken'); await googleToken(true); },
+    'connect-freee': () => connectFreee(),
+    'freee-companies': () => freeeCompanies(),
+    'disconnect': () => chrome.storage.local.remove(['googleToken', 'freeeToken']),
+  };
+  const fn = actions[msg.cmd];
+  if (!fn || !sender.url?.startsWith(chrome.runtime.getURL('options.html'))) return;
+  fn().then(data => sendResponse({ ok: true, data }), e => sendResponse({ ok: false, error: String(e.message || e) }));
+  return true;
+});
