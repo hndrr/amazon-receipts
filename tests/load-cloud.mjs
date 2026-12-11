@@ -14,7 +14,7 @@ export function loadCloud({ settings = {}, store = {}, routes = [], authFlow } =
     calls.push({ url: u, init });
     const route = routes.find(r => (typeof r.match === 'string' ? u.startsWith(r.match) : r.match.test(u)) && (!r.method || r.method === (init.method || 'GET')));
     if (!route) throw new Error(`想定外の通信: ${init.method || 'GET'} ${u}`);
-    const body = typeof route.body === 'function' ? route.body(u, init, calls) : route.body;
+    const body = typeof route.body === 'function' ? await route.body(u, init, calls) : route.body;
     const status = route.status || 200;
     return new Response(typeof body === 'string' ? body : JSON.stringify(body ?? {}), { status, headers: { 'Content-Type': 'application/json' } });
   };

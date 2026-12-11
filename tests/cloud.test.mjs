@@ -84,6 +84,23 @@ test('Drive：同じ名前のファイルがあれば送らない', async () => 
   assert.equal(calls.filter(c => c.init.method === 'POST').length, 0);
 });
 
+test('Drive：同時に送ってもフォルダとファイルを重ねて作らない', async () => {
+  const existing = {};
+  let n = 0;
+  const routes = driveRoutes(existing);
+  routes[1].body = (u, init) => { const id = `folder${++n}`; existing[JSON.parse(init.body).name] = id; return { id }; };
+  routes[2].body = async (u, init) => { existing[JSON.parse(await init.body.get('metadata').text()).name] = 'file'; return { id: 'file' }; };
+  const { cloud, calls } = loadCloud({
+    settings: { driveEnabled: true, googleClientId: 'cid' },
+    store: { googleToken: { accessToken: 'g', expiresAt: later() } },
+    routes,
+  });
+  const results = await Promise.all([cloud.uploadToDrive(pdf(), RECEIPT), cloud.uploadToDrive(pdf(), RECEIPT)]);
+  assert.deepEqual(results.sort(), ['ok', 'skip']);
+  assert.equal(calls.filter(c => c.url.startsWith('https://www.googleapis.com/drive/v3/files?fields=id')).length, 3);
+  assert.equal(calls.filter(c => c.url.includes('/upload/')).length, 1);
+});
+
 test('Drive：検索の名前に入った引用符を逃がす', async () => {
   const { cloud, calls } = loadCloud({ routes: driveRoutes() });
   await cloud.driveFind('t', "it's", 'root', false);

@@ -100,7 +100,23 @@ async function driveFolder(token, name, parent) {
   return r.id;
 }
 
-async function uploadToDrive(blob, filename) {
+// 同時に保存しても、フォルダやファイルの確認と作成が重ならないよう1件ずつ送る
+function serial() {
+  let tail = Promise.resolve();
+  return fn => {
+    const run = tail.then(fn);
+    tail = run.catch(() => {});
+    return run;
+  };
+}
+const driveQueue = serial();
+const freeeQueue = serial();
+
+function uploadToDrive(blob, filename) {
+  return driveQueue(() => uploadToDriveNow(blob, filename));
+}
+
+async function uploadToDriveNow(blob, filename) {
   const s = await getSettings();
   const info = parseName(filename);
   const token = await googleToken(false);
@@ -201,12 +217,8 @@ async function freeeCompanies() {
   return (j.companies || []).map(c => ({ id: c.id, name: c.display_name || c.name || String(c.id) }));
 }
 
-// 送信済みの記録を読み書きする間に別の保存が割り込まないよう、freee への送信は1件ずつ行う
-let freeeQueue = Promise.resolve();
 function uploadToFreee(blob, filename, meta = {}) {
-  const run = freeeQueue.then(() => uploadToFreeeNow(blob, filename, meta));
-  freeeQueue = run.catch(() => {});
-  return run;
+  return freeeQueue(() => uploadToFreeeNow(blob, filename, meta));
 }
 
 async function uploadToFreeeNow(blob, filename, meta) {
