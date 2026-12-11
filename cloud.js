@@ -201,7 +201,15 @@ async function freeeCompanies() {
   return (j.companies || []).map(c => ({ id: c.id, name: c.display_name || c.name || String(c.id) }));
 }
 
-async function uploadToFreee(blob, filename, meta = {}) {
+// 送信済みの記録を読み書きする間に別の保存が割り込まないよう、freee への送信は1件ずつ行う
+let freeeQueue = Promise.resolve();
+function uploadToFreee(blob, filename, meta = {}) {
+  const run = freeeQueue.then(() => uploadToFreeeNow(blob, filename, meta));
+  freeeQueue = run.catch(() => {});
+  return run;
+}
+
+async function uploadToFreeeNow(blob, filename, meta) {
   const s = await getSettings();
   if (!s.freeeCompanyId) throw new Error('freee の事業所が選ばれていません');
   const info = parseName(filename);
@@ -213,14 +221,26 @@ async function uploadToFreee(blob, filename, meta = {}) {
   form.append('receipt', blob, info.name);
   form.append('description', info.name.replace(/\.pdf$/, ''));
   form.append('receipt_metadatum_partner_name', 'Amazon');
-  if (info.date) form.append('receipt_metadatum_issue_date', info.date);
+  // ファイル名の日付は注文日。請求書の発行日とは違うことがあるので、請求書では送らない
+  if (info.date && !info.isInvoice) form.append('receipt_metadatum_issue_date', info.date);
   // 1注文に請求書が複数あると、ファイル名の金額は注文全体の額なので送らない
   if (info.amount != null && !meta.noAmount) form.append('receipt_metadatum_amount', String(info.amount));
   form.append('document_type', info.isInvoice ? 'invoice' : 'receipt');
   const j = await freeeApi('/api/1/receipts', { method: 'POST', body: form });
-  freeeSent[key] = j.receipt?.id || true;
-  await chrome.storage.local.set({ freeeSent });
+  const { freeeSent: latest = {} } = await chrome.storage.local.get('freeeSent');
+  latest[key] = j.receipt?.id || true;
+  await chrome.storage.local.set({ freeeSent: latest });
   return 'ok';
+}
+
+// Amazon から取り直した中身が PDF か確かめる。サインイン画面などの HTML は送らない。
+async function pdfFrom(res) {
+  if (!res.ok) throw new Error(`取得 ${res.status}`);
+  if (/\/ap\/signin/.test(res.url || '')) throw new Error('Amazon のサインインが必要です');
+  const blob = await res.blob();
+  const head = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
+  if (String.fromCharCode(...head) !== '%PDF-') throw new Error('PDF ではない内容が返ってきました（サインインが切れているかもしれません）');
+  return blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
 }
 
 // 設定で有効にした送り先（Drive・freee）へ送る。入れた先と失敗を返す。

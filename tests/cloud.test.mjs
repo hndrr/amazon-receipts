@@ -71,7 +71,7 @@ test('Drive：年・月のフォルダを作ってアップロードする', asy
   assert.equal(upload.init.headers.Authorization, 'Bearer g-token');
   const meta = JSON.parse(await upload.init.body.get('metadata').text());
   assert.deepEqual(meta, { name: '20261203_Amazon_250-1234567-1234567_3980.pdf', parents: ['folder3'] });
-  assert.equal(await upload.init.body.get('file').text(), '%PDF');
+  assert.equal(await upload.init.body.get('file').text(), '%PDF-1.7');
 });
 
 test('Drive：同じ名前のファイルがあれば送らない', async () => {
@@ -117,7 +117,7 @@ test('Google：クライアントIDがなければ失敗として返す', async 
 
 const freeeSettings = { freeeEnabled: true, freeeClientId: 'fid', freeeClientSecret: 'fsecret', freeeCompanyId: '123' };
 
-test('freee：ファイルボックスに日付・金額・種類を付けて送る', async () => {
+test('freee：ファイルボックスに金額・種類を付けて送る（請求書は発行日を送らない）', async () => {
   const { cloud, calls, data } = loadCloud({
     settings: freeeSettings,
     store: { freeeToken: { accessToken: 'f-token', refreshToken: 'r', expiresAt: later() } },
@@ -129,7 +129,7 @@ test('freee：ファイルボックスに日付・金額・種類を付けて送
   const f = call.init.body;
   assert.equal(f.get('company_id'), '123');
   assert.equal(f.get('receipt_metadatum_partner_name'), 'Amazon');
-  assert.equal(f.get('receipt_metadatum_issue_date'), '2026-12-03');
+  assert.equal(f.get('receipt_metadatum_issue_date'), null);
   assert.equal(f.get('receipt_metadatum_amount'), '3980');
   assert.equal(f.get('document_type'), 'invoice');
   assert.equal(f.get('receipt').name, '20261203_Amazon_250-1234567-1234567_3980_適格請求書.pdf');
@@ -145,7 +145,29 @@ test('freee：1注文に請求書が複数あるときは金額を送らない',
   await cloud.sendToCloud(pdf(), INVOICE.replace('.pdf', '_1.pdf'), { noAmount: true });
   const f = calls[0].init.body;
   assert.equal(f.get('receipt_metadatum_amount'), null);
+});
+
+test('freee：領収書には注文日を日付として付ける', async () => {
+  const { cloud, calls } = loadCloud({
+    settings: freeeSettings,
+    store: { freeeToken: { accessToken: 'f', refreshToken: 'r', expiresAt: later() } },
+    routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', body: { receipt: { id: 3 } } }],
+  });
+  await cloud.sendToCloud(pdf(), RECEIPT);
+  const f = calls[0].init.body;
   assert.equal(f.get('receipt_metadatum_issue_date'), '2026-12-03');
+  assert.equal(f.get('document_type'), 'receipt');
+});
+
+test('freee：同時に送っても送信済みの記録が消えない', async () => {
+  let id = 0;
+  const { cloud, data } = loadCloud({
+    settings: freeeSettings,
+    store: { freeeToken: { accessToken: 'f', refreshToken: 'r', expiresAt: later() } },
+    routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', body: () => ({ receipt: { id: ++id } }) }],
+  });
+  await Promise.all([cloud.uploadToFreee(pdf(), RECEIPT), cloud.uploadToFreee(pdf(), INVOICE)]);
+  assert.deepEqual(Object.keys(data.freeeSent).sort(), [RECEIPT, INVOICE].map(n => `123/${n.split('/').pop()}`).sort());
 });
 
 test('freee：一度送ったものは送らない', async () => {
@@ -219,4 +241,23 @@ test('freee：state が違う応答は受け付けない', async () => {
   });
   await assert.rejects(cloud.connectFreee(), /応答が正しくありません/);
   assert.equal(calls.length, 0);
+});
+
+// ---------- Amazon から取り直した中身 ----------
+
+test('取り直した中身：PDF ならそのまま使う', async () => {
+  const { cloud } = loadCloud();
+  const blob = await cloud.pdfFrom(new Response(pdf(), { status: 200 }));
+  assert.equal(blob.type, 'application/pdf');
+  assert.equal(blob.size, pdf().size);
+});
+
+test('取り直した中身：HTML が返ったら送らない', async () => {
+  const { cloud } = loadCloud();
+  await assert.rejects(cloud.pdfFrom(new Response('<html>サインイン</html>', { status: 200 })), /PDF ではない/);
+});
+
+test('取り直した中身：取得に失敗したら送らない', async () => {
+  const { cloud } = loadCloud();
+  await assert.rejects(cloud.pdfFrom(new Response('', { status: 500 })), /取得 500/);
 });

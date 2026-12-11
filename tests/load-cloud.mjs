@@ -45,4 +45,4 @@ export function loadCloud({ settings = {}, store = {}, routes = [], authFlow } =
   return { cloud: context, data, calls, flows };
 }
 
-export const pdf = () => new Blob([new Uint8Array([0x25, 0x50, 0x44, 0x46])], { type: 'application/pdf' });
+export const pdf = () => new Blob([new TextEncoder().encode('%PDF-1.7')], { type: 'application/pdf' });

@@ -72,9 +72,8 @@ async function sendDownloadedToCloud(url, filename, meta) {
   const { driveEnabled, freeeEnabled } = await getSettings();
   if (!driveEnabled && !freeeEnabled) return { saved: [], errors: [] };
   try {
-    const res = await fetch(url, { credentials: 'include' });
-    if (!res.ok) throw new Error(`取得 ${res.status}`);
-    return sendToCloud(await res.blob(), filename, meta);
+    const blob = await pdfFrom(await fetch(url, { credentials: 'include' }));
+    return sendToCloud(blob, filename, meta);
   } catch (e) {
     return { saved: [], errors: [`送信用の取得に失敗（${e.message || e}）`] };
   }
