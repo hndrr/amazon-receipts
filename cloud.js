@@ -3,6 +3,7 @@
 
 const DEFAULTS = {
   localEnabled: true,
+  localDirectory: 'downloads',
   driveEnabled: false,
   googleClientId: '',
   driveRoot: 'Amazon領収書',
@@ -14,6 +15,22 @@ const DEFAULTS = {
 
 async function getSettings() {
   return { ...DEFAULTS, ...(await chrome.storage.local.get(Object.keys(DEFAULTS))) };
+}
+
+// 設定画面には接続の状態だけを返し、トークンやSecretを渡さない。
+async function connectionStatus() {
+  const { googleToken: google, freeeToken: freee } = await chrome.storage.local.get(['googleToken', 'freeeToken']);
+  const usable = t => t?.accessToken && t.expiresAt > Date.now() + 60000;
+  return {
+    google: !google?.accessToken ? 'disconnected' : usable(google) ? 'connected' : 'needs-auth',
+    freee: !freee?.accessToken && !freee?.refreshToken ? 'disconnected'
+      : usable(freee) || freee?.refreshToken ? 'connected' : 'needs-auth',
+  };
+}
+
+async function disconnectCloud(provider) {
+  if (!['google', 'freee'].includes(provider)) throw new Error('不明な接続先です');
+  await chrome.storage.local.remove(provider + 'Token');
 }
 
 // ファイル名 amazon_receipts_YYYY/YYYYMMDD_Amazon_<注文番号>_<金額>[_...].pdf から日付と金額を取り出す
@@ -270,7 +287,7 @@ async function sendToCloud(blob, filename, meta = {}) {
 
 // ダウンロードフォルダに保存しない設定のときは、どこかに入らなければ失敗にする
 function cloudResult(local, cloud) {
-  const saved = [...(local ? ['ダウンロード'] : []), ...cloud.saved];
+  const saved = [...(local ? [typeof local === 'string' ? local : 'ダウンロード'] : []), ...cloud.saved];
   if (!saved.length) return { ok: false, error: cloud.errors.join(' / ') || '保存先がありません（設定画面で選んでください）' };
   return { ok: true, saved, warns: cloud.errors };
 }

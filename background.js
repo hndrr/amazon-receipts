@@ -1,4 +1,17 @@
 importScripts('cloud.js');
+importScripts('local-files.js');
+
+// ツールバーの拡張アイコンと、Amazon上のパネルから設定を開く。
+chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.cmd !== 'open-options' || !sender.tab) return;
+  try { if (new URL(sender.url).origin !== 'https://www.amazon.co.jp') return; } catch { return; }
+  chrome.runtime.openOptionsPage().then(
+    () => sendResponse({ ok: true }),
+    e => sendResponse({ ok: false, error: String(e.message || e) }),
+  );
+  return true;
+});
 
 // 開いている注文履歴タブ自身をPDFにして保存する（別タブは開かない）。
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -12,16 +25,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const { data } = await chrome.debugger.sendCommand(target, 'Page.printToPDF', {
         printBackground: true, preferCSSPageSize: true,
       });
-      const { localEnabled } = await getSettings();
+      const { localEnabled, localDirectory } = await getSettings();
+      const blob = b64ToBlob(data);
       if (localEnabled) {
-        await chrome.downloads.download({
+        if (localDirectory === 'selected') await saveToLocalFolder(blob, msg.filename);
+        else await chrome.downloads.download({
           url: `data:application/pdf;base64,${data}`,
           filename: msg.filename,
           conflictAction: 'overwrite',
         });
       }
       if (attached) { await chrome.debugger.detach(target).catch(() => {}); attached = false; }
-      sendResponse(cloudResult(localEnabled, await sendToCloud(b64ToBlob(data), msg.filename)));
+      sendResponse(cloudResult(localEnabled && (localDirectory === 'selected' ? '選択したフォルダ' : 'ダウンロード'), await sendToCloud(blob, msg.filename)));
     } catch (e) {
       sendResponse({ ok: false, error: String(e.message || e) });
     } finally {
@@ -38,11 +53,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   try { ok = new URL(msg.url).origin === 'https://www.amazon.co.jp'; } catch {}
   if (!ok) { sendResponse({ ok: false, error: 'amazon.co.jp以外のURL' }); return; }
   (async () => {
-    const { localEnabled } = await getSettings();
+    const { localEnabled, localDirectory } = await getSettings();
+    const meta = { noAmount: !!msg.noAmount };
+    if (localEnabled && localDirectory === 'selected') {
+      const blob = await pdfFrom(await fetch(msg.url, { credentials: 'include' }));
+      await saveToLocalFolder(blob, msg.filename);
+      return cloudResult('選択したフォルダ', await sendToCloud(blob, msg.filename, meta));
+    }
     if (localEnabled) {
       await waitForDownload(await chrome.downloads.download({ url: msg.url, filename: msg.filename, conflictAction: 'overwrite' }));
     }
-    return cloudResult(localEnabled, await sendDownloadedToCloud(msg.url, msg.filename, { noAmount: !!msg.noAmount }));
+    return cloudResult(localEnabled, await sendDownloadedToCloud(msg.url, msg.filename, meta));
   })().then(sendResponse, e => sendResponse({ ok: false, error: String(e.message || e) }));
   return true;
 });
@@ -85,10 +106,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     'connect-google': async () => { await chrome.storage.local.remove('googleToken'); await googleToken(true); },
     'connect-freee': () => connectFreee(),
     'freee-companies': () => freeeCompanies(),
-    'disconnect': () => chrome.storage.local.remove(['googleToken', 'freeeToken']),
+    'connection-status': () => connectionStatus(),
+    'disconnect-google': () => disconnectCloud('google'),
+    'disconnect-freee': () => disconnectCloud('freee'),
   };
   const fn = actions[msg.cmd];
-  if (!fn || !sender.url?.startsWith(chrome.runtime.getURL('options.html'))) return;
+  if (!fn || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('options.html')) return;
   fn().then(data => sendResponse({ ok: true, data }), e => sendResponse({ ok: false, error: String(e.message || e) }));
   return true;
 });

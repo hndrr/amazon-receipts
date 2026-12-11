@@ -19,6 +19,9 @@
   "background": {
     "service_worker": "background.js"
   },
+  "action": {
+    "default_title": "Amazon領収書ツールの設定を開く"
+  },
   "content_scripts": [
     {
       "matches": [
@@ -30,6 +33,7 @@
         "content.js"
       ],
       "css": [
+        "ui.css",
         "content.css"
       ],
       "run_at": "document_idle"

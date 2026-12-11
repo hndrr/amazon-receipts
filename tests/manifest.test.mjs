@@ -13,6 +13,7 @@ test('manifest が指すファイルがあり、zip に入る', () => {
     manifest.options_ui.page,
     ...[...read('background.js').matchAll(/importScripts\('([^']+)'\)/g)].map(m => m[1]),
     ...[...read('options.html').matchAll(/<script src="([^"]+)"/g)].map(m => m[1]),
+    ...[...read('options.html').matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1]),
   ];
   for (const f of referenced) {
     assert.ok(existsSync(new URL(`../${f}`, import.meta.url)), `${f} がない`);
