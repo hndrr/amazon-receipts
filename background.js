@@ -24,3 +24,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   })();
   return true;
 });
+
+// Amazonが発行した明細書／適格請求書のPDFをそのままダウンロードする（ブラウザのログイン状態で取得）。
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.cmd !== 'download' || !sender.tab) return;
+  let ok = false;
+  try { ok = new URL(msg.url).origin === 'https://www.amazon.co.jp'; } catch {}
+  if (!ok) { sendResponse({ ok: false, error: 'amazon.co.jp以外のURL' }); return; }
+  chrome.downloads.download({ url: msg.url, filename: msg.filename, conflictAction: 'overwrite' })
+    .then(() => sendResponse({ ok: true }), e => sendResponse({ ok: false, error: String(e.message || e) }));
+  return true;
+});
