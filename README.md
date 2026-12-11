@@ -4,7 +4,7 @@ amazon.co.jp の注文履歴ページに小さなパネルを出す Chrome 拡�
 
 注文を期間や種別で絞り込んで、領収書と明細書／適格請求書をまとめて取り出せます。確定申告や経費精算の書類集め用です。
 
-別タブは開かず、今開いている注文履歴ページの中だけで動きます。
+領収書の表示・PDF保存は、今開いている注文履歴ページの中で行います。
 
 通信先は amazon.co.jp だけです（Google Drive・freee に送る設定をしたときを除く）。
 
@@ -32,6 +32,8 @@ Chrome ウェブストアには出していません。
 
 ## 使い方
 
+保存先を変更するときは、パネルの「保存先の設定」またはChromeの拡張アイコンから設定画面を開きます。
+
 1. amazon.co.jp にサインインして、[注文履歴](https://www.amazon.co.jp/your-orders/orders) を開く
 2. 右下のパネルで期間を選び、「読み込み」を押す
 3. 絞り込んで、必要な注文にチェックを入れる
@@ -50,7 +52,8 @@ Chrome ウェブストアには出していません。
 
 ## 保存先とファイル名
 
-ダウンロードフォルダの `amazon_receipts_<年>/` に保存されます。
+初期設定では、Chromeのダウンロード先の `amazon_receipts_<年>/` に保存されます。
+設定画面の「端末への保存」で親フォルダを変更できるので、「書類」や「ドキュメント」内など任意の場所を使えます。親フォルダを変えても、その下の `amazon_receipts_<年>/` という構成は共通です。
 
 | 種類 | ファイル名 |
 | --- | --- |
@@ -63,17 +66,19 @@ Chrome ウェブストアには出していません。
 
 保存したPDFを Google Drive と freee ファイルボックスに入れられます。
 
-拡張の「オプション」画面で、保存先をそれぞれオン・オフします。
+接続用アプリの作成からPDFの保存操作までは、[画像付きの設定手順](docs/cloud-setup.md)を参照してください。freeeのアプリ管理・規約などの公式リンクもまとめています。
 
-- ダウンロードフォルダ（初期状態はこれだけオン）
+「保存先の設定」で、保存先をそれぞれオン・オフします。Google Drive・freeeの接続状態は各欄に表示され、接続解除もサービスごとに行えます。変更は「設定を保存」で反映します。
+
+- 端末への保存（初期状態はこれだけオン。親はChromeのダウンロード先）
 - Google Drive
 - freee
 
-<img src="docs/settings.png" alt="ダウンロードフォルダ、Google Drive、freee の保存先を設定する画面の初期状態" width="650">
+<img src="docs/settings.png" alt="端末の親フォルダとGoogle Drive・freeeの接続状態を確認する設定画面" width="650">
 
-ダウンロードフォルダをオフにすると、PCには残さず Drive・freee にだけ入れます。
+端末への保存をオフにすると、Drive・freee にだけ入れます。
 
-どちらも自分で作った接続用アプリ（OAuth クライアント）を使います。リダイレクトURLは、オプション画面に出ている次のURLです。
+どちらも自分で作った接続用アプリ（OAuth クライアント）を使います。各サービスの「接続設定」を開くと、作成画面へのリンク、入力欄、次のリダイレクトURLが表示されます。
 
 ```
 https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
@@ -83,7 +88,7 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 
 1. Google Cloud でプロジェクトを作り、Google Drive API を有効にする
 2. 「OAuth クライアント ID」を種類「ウェブ アプリケーション」で作り、承認済みのリダイレクト URI に上のURLを入れる
-3. オプション画面にクライアントIDを入れて「Google に接続」
+3. 「Google Driveの接続設定」にクライアントIDを入れて「Google に接続」
 
 - 送り先は `<フォルダ名>/<年>/<月>/` です（初期値は `Amazon領収書`）。
 - 権限を「この拡張で作ったファイルだけ」（drive.file）にしているので、もとからあるフォルダには入れられません。
@@ -92,7 +97,7 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 **freee**
 
 1. freee アプリストアの開発者ページでアプリを作り、コールバックURLに上のURLを入れ、ファイルボックスの書き込みを許可する
-2. オプション画面に Client ID と Client Secret を入れて「freee に接続」し、事業所を選ぶ
+2. 「freeeの接続設定」に Client ID と Client Secret を入れて「freee に接続」し、事業所を選んで「設定を保存」
 
 - 日付・金額・取引先（Amazon）・種類（領収書か適格請求書）を付けて送ります。
 - 請求書には発行日を付けません（ファイル名の日付は注文日のため）。
@@ -121,6 +126,8 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 
 ## 開発
 
+開発環境は macOS です。
+
 テストの実行方法と配布用 ZIP の作成手順は [開発ドキュメント](docs/development.md) を参照してください。
 
 ## 免責事項
@@ -132,7 +139,9 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 
 ## 謝辞
 
-風柳さんの [amzOrderHistoryFilter](https://github.com/furyutei/amzOrderHistoryFilter) を参考にしました。ありがとうございます。
+本ツールの開発にあたり、風柳さんが公開されている [アマゾン注文履歴フィルタ (amzOrderHistoryFilter)](https://github.com/furyutei/amzOrderHistoryFilter) を参考にしました。注文履歴を絞り込み、領収書をまとめて表示・印刷する仕組みは、本ツールの機能を考えるうえで大きな手がかりになりました。
+
+こうした機能を実現するソースコードを公開し、誰もが学び、活用できる形で提供してくださっていることに、深く感謝します。
 
 ## ライセンス
 
