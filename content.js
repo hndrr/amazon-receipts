@@ -166,7 +166,9 @@
         // 注文詳細ページにも「領収書等」リンクがあるので、それは数えない
         const isReceipt = /領収書(?!等)|請求書/.test(t.replace(/注文の詳細[\s\S]*$/, ''));
         if (!isReceipt && i < tries.length - 1) continue;
-        const billed = yen((t.match(/(?:ご請求額|この注文の合計|注文合計)\s*[:：]?\s*[￥¥]\s*[\d,]+/) || [])[0]);
+        // ポイントやギフト券の適用前の注文合計が先に並ぶことがある。ご請求額が0円でも優先する。
+        const billed = yen(t.match(/ご請求額\s*[:：]?\s*[￥¥]\s*[\d,]+/)?.[0])
+          ?? yen(t.match(/(?:この注文の合計|注文合計)\s*[:：]?\s*[￥¥]\s*[\d,]+/)?.[0]);
         return { html: cleanReceipt(doc, isReceipt), styles: pageStyles(doc), kind: isReceipt ? '領収書' : '注文詳細', billed, text: t };
       } catch (e) {
         if (/サインイン/.test(e.message)) throw e;
