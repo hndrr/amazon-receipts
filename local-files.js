@@ -26,14 +26,20 @@ function localPathParts(filename) {
   return parts;
 }
 
+async function localFolderPermission(folder) {
+  if (!folder) return 'denied';
+  try { return await folder.queryPermission({ mode: 'readwrite' }); }
+  catch { return 'denied'; }
+}
+
 let localWriteQueue = Promise.resolve();
 function saveToLocalFolder(blob, filename) {
   const run = localWriteQueue.then(async () => {
     const [year, name] = localPathParts(filename);
     const parent = await localFolderHandle();
-    if (!parent || await parent.queryPermission({ mode: 'readwrite' }) !== 'granted') {
-      throw new Error('保存先フォルダへのアクセスが必要です。「保存先の設定」で親フォルダを選び直してください');
-    }
+    const permission = await localFolderPermission(parent);
+    if (permission === 'prompt') throw new Error('「保存先の設定」で親フォルダの「アクセスを許可」を押してください');
+    if (permission !== 'granted') throw new Error('「保存先の設定」の「変更」から親フォルダを選び直してください');
     const folder = await parent.getDirectoryHandle(year, { create: true });
     const file = await folder.getFileHandle(name, { create: true });
     const stream = await file.createWritable();

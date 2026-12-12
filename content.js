@@ -234,7 +234,7 @@
       status.textContent = `明細書／適格請求書を${files}件保存しました${where(dest)}`
         + (none.length ? `\n見つからなかった注文：${none.length}件（${none.slice(0, 5).join(', ')}${none.length > 5 ? ' ほか' : ''}）` : '')
         + (failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : '')
-        + (warns.length ? `\n送れなかったもの：${warns.join(', ')}` : '');
+        + (warns.length ? `\n一部の保存先で失敗：${warns.join(', ')}` : '');
     } catch (e) {
       status.textContent = `中断：${e.message}`;
     } finally {
@@ -417,7 +417,7 @@
     }
     boxes.forEach(b => b.classList.remove('arx-skip'));
     document.body.classList.remove('arx-printing');
-    status.textContent = `PDFを${ok}件保存しました${where(dest)}${failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : ''}${warns.length ? `\n送れなかったもの：${warns.join(', ')}` : ''}`;
+    status.textContent = `PDFを${ok}件保存しました${where(dest)}${failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : ''}${warns.length ? `\n一部の保存先で失敗：${warns.join(', ')}` : ''}`;
     btn.disabled = false;
   }
 

@@ -40,7 +40,8 @@ test('選択した親フォルダの下に従来の年フォルダを作り、�
 test('アクセスが失効しても別の親フォルダへ保存せず、フォルダも作らない', async () => {
   for (const permission of ['prompt', 'denied']) {
     const { context, writes } = writer(permission);
-    await assert.rejects(context.saveToLocalFolder(new Blob(['%PDF']), filename), /親フォルダを選び直して/);
+    const guidance = permission === 'prompt' ? /アクセスを許可/ : /親フォルダを選び直して/;
+    await assert.rejects(context.saveToLocalFolder(new Blob(['%PDF']), filename), guidance);
     assert.deepEqual(writes, []);
   }
 });

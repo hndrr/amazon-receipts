@@ -21,6 +21,8 @@
       <input type="hidden" id="localDirectory" value="downloads">
       <div class="local-parent">
         <span>親フォルダ: <strong id="localFolderName">Chromeのダウンロード先</strong></span>
+        <span id="localFolderStatus" class="connection-status" role="status" hidden></span>
+        <button type="button" id="allowLocalFolder" class="arx-primary" hidden>アクセスを許可</button>
         <button type="button" id="chooseLocalFolder">変更</button>
         <button type="button" id="resetLocalFolder" hidden>標準に戻す</button>
       </div>

@@ -88,26 +88,76 @@ test('接続状態・接続解除は設定画面からのみ実行できる', as
   assert.ok(bg.data.freeeToken);
 });
 
+const bytes = '%PDF-1.7\noriginal';
+const filename = 'amazon_receipts_2026/20261108_Amazon_250-1234567-1234567_817_適格請求書.pdf';
+function setupPdf(cmd) {
+  const bg = loadBackground();
+  Object.assign(bg.data, { localEnabled: true, localDirectory: 'selected' });
+  bg.cloud.chrome.downloads = { download() { throw new Error('標準の保存先へは送らない'); } };
+  bg.cloud.chrome.debugger = {
+    async attach() {}, async detach() {},
+    async sendCommand() { return { data: btoa(bytes) }; },
+  };
+  bg.cloud.fetch = async () => new Response(bytes, { headers: { 'Content-Type': 'application/pdf' } });
+  const save = () => bg.request(cmd, { tab: { id: 1 }, url: 'https://www.amazon.co.jp/your-orders/orders' }, {
+    url: 'https://www.amazon.co.jp/invoice.pdf', filename, noAmount: cmd === 'download',
+  });
+  return { ...bg, save };
+}
+
 for (const cmd of ['pdf', 'download']) {
   test(cmd + 'は選択した親フォルダへの保存が完了してから成功を返す', async () => {
-    const bg = loadBackground();
-    Object.assign(bg.data, { localEnabled: true, localDirectory: 'selected' });
-    const bytes = '%PDF-1.7\noriginal';
+    const bg = setupPdf(cmd);
     const writes = [];
-    bg.cloud.chrome.downloads = { download() { throw new Error('標準の保存先へは送らない'); } };
-    bg.cloud.chrome.debugger = {
-      async attach() {}, async detach() {},
-      async sendCommand() { return { data: btoa(bytes) }; },
-    };
-    bg.cloud.fetch = async () => new Response(bytes, { headers: { 'Content-Type': 'application/pdf' } });
     bg.cloud.saveToLocalFolder = async (blob, filename) => writes.push({ body: await blob.text(), filename });
     bg.cloud.sendToCloud = async () => { assert.equal(writes.length, 1); return { saved: [], errors: [] }; };
-    const filename = 'amazon_receipts_2026/20261108_Amazon_250-1234567-1234567_817_適格請求書.pdf';
-    const response = await bg.request(cmd, { tab: { id: 1 }, url: 'https://www.amazon.co.jp/your-orders/orders' }, {
-      url: 'https://www.amazon.co.jp/invoice.pdf', filename,
-    });
+    const response = await bg.save();
     assert.deepEqual(writes, [{ body: bytes, filename }]);
     assert.equal(response.ok, true);
     assert.deepEqual(Array.from(response.saved), ['選択したフォルダ']);
   });
+
+  test(cmd + 'は端末の保存失敗を報告し、有効なクラウドへPDFを送る', async () => {
+    const bg = setupPdf(cmd);
+    bg.cloud.saveToLocalFolder = async () => { throw new Error('書き込み不可'); };
+    const failure = await bg.save();
+    assert.equal(failure.ok, false);
+    assert.match(failure.error, /端末: 書き込み不可/);
+
+    Object.assign(bg.data, { driveEnabled: true, freeeEnabled: true });
+    bg.cloud.uploadToDrive = async () => { throw new Error('接続失敗'); };
+    bg.cloud.uploadToFreee = async (blob, name, meta) => {
+      assert.equal(await blob.text(), bytes);
+      assert.equal(name, filename);
+      assert.equal(meta.noAmount, cmd === 'download');
+    };
+    assert.deepEqual(structuredClone(await bg.save()), {
+      ok: true, saved: ['freee'], warns: ['端末: 書き込み不可', 'Drive: 接続失敗'],
+    });
+  });
 }
+
+test('標準のダウンロードが中断した場合も保存結果を分ける', async () => {
+  const bg = setupPdf('pdf');
+  Object.assign(bg.data, { localDirectory: 'downloads', driveEnabled: true });
+  Object.assign(bg.cloud, { setTimeout, clearTimeout });
+  bg.cloud.chrome.downloads = {
+    async download() { return 1; },
+    onChanged: { addListener() {}, removeListener() {} },
+    async search() { return [{ state: 'interrupted', error: 'FILE_FAILED' }]; },
+  };
+  bg.cloud.uploadToDrive = async () => {};
+  const result = await bg.save();
+  assert.deepEqual(Array.from(result.saved), ['Google Drive']);
+  assert.match(result.warns[0], /端末: .*FILE_FAILED/);
+});
+
+test('AmazonがPDFを返さなかった場合はどの保存先にも書き込まない', async () => {
+  const bg = setupPdf('download');
+  bg.cloud.fetch = async () => new Response('<html>Sign in</html>');
+  const writes = [];
+  bg.cloud.saveToLocalFolder = async () => writes.push('local');
+  bg.cloud.sendToCloud = async () => writes.push('cloud');
+  assert.match((await bg.save()).error, /PDF ではない/);
+  assert.deepEqual(writes, []);
+});

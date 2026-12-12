@@ -18,31 +18,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.cmd !== 'pdf' || !sender.tab) return;
   const target = { tabId: sender.tab.id };
   (async () => {
-    let attached = false;
+    await chrome.debugger.attach(target, '1.3');
+    let pdf;
     try {
-      await chrome.debugger.attach(target, '1.3');
-      attached = true;
-      const { data } = await chrome.debugger.sendCommand(target, 'Page.printToPDF', {
+      pdf = await chrome.debugger.sendCommand(target, 'Page.printToPDF', {
         printBackground: true, preferCSSPageSize: true,
       });
-      const { localEnabled, localDirectory } = await getSettings();
-      const blob = b64ToBlob(data);
-      if (localEnabled) {
-        if (localDirectory === 'selected') await saveToLocalFolder(blob, msg.filename);
-        else await chrome.downloads.download({
-          url: `data:application/pdf;base64,${data}`,
-          filename: msg.filename,
-          conflictAction: 'overwrite',
-        });
-      }
-      if (attached) { await chrome.debugger.detach(target).catch(() => {}); attached = false; }
-      sendResponse(cloudResult(localEnabled && (localDirectory === 'selected' ? '選択したフォルダ' : 'ダウンロード'), await sendToCloud(blob, msg.filename)));
-    } catch (e) {
-      sendResponse({ ok: false, error: String(e.message || e) });
     } finally {
-      if (attached) await chrome.debugger.detach(target).catch(() => {});
+      await chrome.debugger.detach(target).catch(() => {});
     }
-  })();
+    return savePdf(msg, pdf.data);
+  })().then(sendResponse, e => sendResponse({ ok: false, error: String(e.message || e) }));
   return true;
 });
 
@@ -52,21 +38,40 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   let ok = false;
   try { ok = new URL(msg.url).origin === 'https://www.amazon.co.jp'; } catch {}
   if (!ok) { sendResponse({ ok: false, error: 'amazon.co.jp以外のURL' }); return; }
-  (async () => {
-    const { localEnabled, localDirectory } = await getSettings();
-    const meta = { noAmount: !!msg.noAmount };
-    if (localEnabled && localDirectory === 'selected') {
-      const blob = await pdfFrom(await fetch(msg.url, { credentials: 'include' }));
-      await saveToLocalFolder(blob, msg.filename);
-      return cloudResult('選択したフォルダ', await sendToCloud(blob, msg.filename, meta));
-    }
-    if (localEnabled) {
-      await waitForDownload(await chrome.downloads.download({ url: msg.url, filename: msg.filename, conflictAction: 'overwrite' }));
-    }
-    return cloudResult(localEnabled, await sendDownloadedToCloud(msg.url, msg.filename, meta));
-  })().then(sendResponse, e => sendResponse({ ok: false, error: String(e.message || e) }));
+  savePdf(msg).then(sendResponse, e => sendResponse({ ok: false, error: String(e.message || e) }));
   return true;
 });
+
+// PDFの取得に成功したら、端末への書き込みに失敗しても有効なクラウドへ送る。
+async function savePdf(msg, printData) {
+  const { localEnabled, localDirectory } = await getSettings();
+  const custom = localEnabled && localDirectory === 'selected';
+  const meta = { noAmount: !!msg.noAmount };
+  let blob;
+  if (msg.cmd === 'pdf') blob = b64ToBlob(printData);
+  else if (custom) blob = await pdfFrom(await fetch(msg.url, { credentials: 'include' }));
+
+  let local = false;
+  let localError;
+  if (localEnabled) {
+    try {
+      if (custom) {
+        await saveToLocalFolder(blob, msg.filename);
+        local = '選択したフォルダ';
+      } else {
+        const url = msg.cmd === 'pdf' ? `data:application/pdf;base64,${printData}` : msg.url;
+        const id = await chrome.downloads.download({ url, filename: msg.filename, conflictAction: 'overwrite' });
+        await waitForDownload(id);
+        local = 'ダウンロード';
+      }
+    } catch (e) {
+      localError = `端末: ${e.message || e}`;
+    }
+  }
+  const cloud = blob ? await sendToCloud(blob, msg.filename, meta) : await sendDownloadedToCloud(msg.url, msg.filename, meta);
+  if (localError) cloud.errors.unshift(localError);
+  return cloudResult(local, cloud);
+}
 
 // download() は開始しただけなので、保存し終わるか中断されるまで待つ。
 function waitForDownload(id) {
