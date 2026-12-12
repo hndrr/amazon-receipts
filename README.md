@@ -102,8 +102,6 @@ Chrome ウェブストアには出していません。
 [amazon-freee-bookkeeping](.agents/skills/amazon-freee-bookkeeping/SKILL.md) は、Amazonの領収書や適格請求書をfreeeの既存取引と照合するスキルです。\
 どの取引にどのPDFを添付するか、事業所ごとに一覧で確認できます。
 
-保存済みのPDFから発行日や金額、登録番号を読み取り、[承認した項目だけをfreeeに入力](.agents/skills/amazon-freee-bookkeeping/references/invoice.md)できます。
-
 ```sh
 npx skills add hndrr/amazon-receipts --skill amazon-freee-bookkeeping -g
 ```
