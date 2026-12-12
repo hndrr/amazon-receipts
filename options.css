@@ -20,23 +20,34 @@ h2 { margin: 0; font-size: 20px; line-height: 1.5; }
 .save-settings .arx-primary { font-size: 16px; padding: 8px 22px; font-weight: 600; }
 .destination { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; font-weight: 500; }
 input[type="checkbox"] { margin: 6px 0 0; accent-color: var(--arx-focus); }
-.field { display: block; margin: 12px 0 0; font-size: 16px; }
-input[type="text"], input[type="password"], select { display: block; width: 100%; margin-top: 5px; padding: 8px 10px; border: 1px solid var(--arx-control-border); border-radius: var(--arx-radius); font: inherit; color: inherit; background: #fff; }
+.field {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 16px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+.field input, .local-destination select {
+  width: 240px;
+  max-width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--arx-control-border);
+  border-radius: var(--arx-radius);
+  font: 14px/1.5 var(--arx-font-family);
+  color: inherit;
+  background: var(--arx-surface);
+  text-overflow: ellipsis;
+}
+.credentials input { width: 320px; }
+@media (max-width: 520px) { .field { grid-template-columns: minmax(0, 1fr); } }
 .note { margin: 6px 0 0; color: var(--arx-muted); font-size: 14px; }
 .note:empty { display: none; }
 .connection-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
 .local-destination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; }
-.local-destination .destination { margin: 0; }
-.drive-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
-.local-destination select, .drive-folder input[type="text"] {
-  width: 18rem;
-  max-width: 100%;
-  min-width: 0;
-  margin: 0;
-  padding: 6px 8px;
-  font-size: 14px;
-  text-overflow: ellipsis;
-}
+.local-destination .destination { flex-basis: 180px; margin: 0; }
 .local-destination select:disabled { background: var(--arx-secondary); border-color: var(--arx-border); color: var(--arx-muted); }
 .credentials { margin-top: 12px; }
 .credentials summary {
