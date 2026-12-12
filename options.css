@@ -27,7 +27,16 @@ input[type="text"], input[type="password"], select { display: block; width: 100%
 .connection-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
 .local-destination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; }
 .local-destination .destination { margin: 0; }
-.local-destination select { width: 18rem; max-width: 100%; min-width: 0; margin: 0; padding: 6px 8px; font-size: 14px; text-overflow: ellipsis; }
+.drive-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.local-destination select, .drive-folder input[type="text"] {
+  width: 18rem;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
 .local-destination select:disabled { background: var(--arx-secondary); border-color: var(--arx-border); color: var(--arx-muted); }
 .credentials { margin-top: 12px; }
 .credentials summary {
