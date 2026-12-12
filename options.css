@@ -25,12 +25,10 @@ input[type="text"], input[type="password"], select { display: block; width: 100%
 .note { margin: 6px 0 0; color: var(--arx-muted); font-size: 14px; }
 .note:empty { display: none; }
 .connection-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
-#localSettings { margin: 8px 0 0 21px; }
-.local-parent, .local-permission, .folder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 14px; }
-.local-parent span { overflow-wrap: anywhere; }
-.local-parent summary { color: var(--arx-link); font-size: 14px; }
-.local-parent details[open] { flex-basis: 100%; }
-.local-permission:has(> :not([hidden])) { margin-top: 6px; }
+.local-destination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; }
+.local-destination .destination { margin: 0; }
+.local-destination select { width: 18rem; max-width: 100%; min-width: 0; margin: 0; padding: 6px 8px; font-size: 14px; text-overflow: ellipsis; }
+.local-destination select:disabled { background: var(--arx-secondary); border-color: var(--arx-border); color: var(--arx-muted); }
 .credentials { margin-top: 12px; }
 summary { width: fit-content; cursor: pointer; color: var(--arx-muted); font-size: 16px; }
 details[open] > summary { margin-bottom: 10px; }
@@ -39,7 +37,6 @@ details[open] > summary { margin-bottom: 10px; }
 #msg:empty { display: none; }
 #msg[data-error="true"] { color: #9f2f2d; }
 code { display: block; padding: 8px 10px; overflow-wrap: anywhere; background: #f7f6f3; border-radius: 4px; font-size: 13px; }
-code.inline { display: inline; padding: 1px 4px; }
 a { color: var(--arx-link); }
 [hidden] { display: none !important; }
 @media (max-width: 520px) { main { padding: 24px 18px 32px; } .section-heading { gap: 8px; } }

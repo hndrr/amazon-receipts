@@ -38,8 +38,8 @@ function saveToLocalFolder(blob, filename) {
     const [year, name] = localPathParts(filename);
     const parent = await localFolderHandle();
     const permission = await localFolderPermission(parent);
-    if (permission === 'prompt') throw new Error('「保存先の設定」で親フォルダの「アクセスを許可」を押してください');
-    if (permission !== 'granted') throw new Error('「保存先の設定」の「変更」から親フォルダを選び直してください');
+    if (permission === 'prompt') throw new Error('「保存先の設定」で「アクセスを許可」を押してください');
+    if (permission !== 'granted') throw new Error('「保存先の設定」で親フォルダを選び直してください');
     const folder = await parent.getDirectoryHandle(year, { create: true });
     const file = await folder.getFileHandle(name, { create: true });
     const stream = await file.createWritable();

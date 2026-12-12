@@ -8,7 +8,7 @@ const html = readFileSync(new URL('../options.html', import.meta.url), 'utf8');
 const localFiles = readFileSync(new URL('../local-files.js', import.meta.url), 'utf8');
 const script = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
 
-async function loadOptions({ permission = 'prompt', settings = {}, granted = true, confirmed = true } = {}) {
+async function loadOptions({ permission = 'prompt', settings = {}, granted = true, confirmed = true, cancelPicker = false } = {}) {
   const { cloud, data } = loadCloud({ settings: { localDirectory: 'selected', ...settings } });
   const elements = {};
   for (const [tag, id] of html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)) {
@@ -42,7 +42,10 @@ async function loadOptions({ permission = 'prompt', settings = {}, granted = tru
     chrome: cloud.chrome,
     navigator: { locks: { request: (_name, fn) => fn() } },
     window: { confirm: () => confirmed, addEventListener(type, handle) { listeners[type] = handle; },
-      async showDirectoryPicker() { return { ...folder, name: '変更後' }; } },
+      async showDirectoryPicker() {
+        if (cancelPicker) throw new DOMException('cancel', 'AbortError');
+        return { ...folder, name: '変更後' };
+      } },
     document: { getElementById: id => elements[id], querySelectorAll: () => [] },
   });
   vm.runInContext(readFileSync(new URL('../cloud-permissions.js', import.meta.url), 'utf8'), context);
@@ -57,7 +60,7 @@ async function loadOptions({ permission = 'prompt', settings = {}, granted = tru
   return { elements, data, commands, requests, save, hosts, listeners, state, folder: () => current };
 }
 
-for (const action of ['chooseLocalFolder', 'resetLocalFolder']) {
+for (const action of ['choose', 'downloads']) {
   test(action + '：別画面で接続先が変わり保存が拒否されても元の親フォルダを維持', async () => {
     const { elements, folder, save, data } = await loadOptions({ permission: 'granted' });
     const original = folder();
@@ -65,7 +68,9 @@ for (const action of ['chooseLocalFolder', 'resetLocalFolder']) {
     elements.googleConsent.checked = true;
     await elements.connectGoogle.onclick();
     elements.driveEnabled.checked = true;
-    await elements[action].onclick();
+    elements.localDirectory.value = action;
+    await elements.localDirectory.onchange();
+    assert.equal(elements.localDirectory.value, action === 'choose' ? 'selected' : 'downloads');
     await save();
     assert.match(elements.msg.textContent, /接続先/);
     assert.equal(data.localDirectory, 'selected');
@@ -84,20 +89,37 @@ test('設定画面へ戻ると送信履歴の有無が反映され、編集途�
   }
 });
 
-test('端末保存がオフの間はフォルダ操作を隠し、選択済みの親フォルダを保持する', async () => {
+test('端末保存がオフの間は選択欄を無効にし、選択済みの親フォルダを保持する', async () => {
   const { elements, requests } = await loadOptions({ settings: { localEnabled: false } });
-  assert.equal(elements.localSettings.hidden, true);
+  assert.equal(elements.localDirectory.disabled, true);
   elements.localEnabled.checked = true;
   await elements.localEnabled.onchange();
-  assert.equal(elements.localSettings.hidden, false);
+  assert.equal(elements.localDirectory.disabled, false);
   assert.equal(elements.localFolderName.textContent, 'Test');
-  elements.changeFolder.open = true;
+  assert.equal(elements.allowLocalFolder.hidden, false);
   elements.localEnabled.checked = false;
   await elements.localEnabled.onchange();
-  assert.equal(elements.changeFolder.open, false);
+  assert.equal(elements.allowLocalFolder.hidden, true);
+  assert.equal(elements.localDirectory.disabled, true);
   assert.equal(elements.localDirectory.value, 'selected');
   assert.deepEqual(requests, []);
 });
+
+for (const localDirectory of ['downloads', 'selected']) {
+  test(localDirectory + '：フォルダ選択をキャンセルすると保存先が元に戻る', async () => {
+    const { elements, folder, save, data } = await loadOptions({
+      settings: { localDirectory }, cancelPicker: true, permission: 'granted',
+    });
+    const original = folder();
+    elements.localDirectory.value = 'choose';
+    await elements.localDirectory.onchange();
+    assert.equal(elements.localDirectory.value, localDirectory);
+    assert.equal(elements.msg.textContent, undefined);
+    await save();
+    assert.equal(data.localDirectory, localDirectory);
+    assert.equal(folder(), localDirectory === 'selected' ? original : null);
+  });
+}
 
 test('自動認証待ちも連携済みと表示し、ほかのタブで再認証が必要になったら反映する', async () => {
   const { state, elements, listeners } = await loadOptions();
@@ -118,11 +140,11 @@ test('自動認証待ちも連携済みと表示し、ほかのタブで再認�
 
 test('親フォルダの再許可はユーザー操作時に求め、許可済みなら再度求めない', async () => {
   const { elements, requests, save } = await loadOptions();
-  assert.equal(elements.localFolderStatus.textContent, '許可が必要');
+  assert.equal(elements.localFolderNote.textContent, '');
   assert.equal(elements.allowLocalFolder.hidden, false);
   assert.deepEqual(requests, []);
   await elements.allowLocalFolder.onclick();
-  assert.equal(elements.localFolderStatus.textContent, '書き込み許可済み');
+  assert.equal(elements.localFolderNote.textContent, '');
   assert.equal(elements.allowLocalFolder.hidden, true);
   await save();
   assert.deepEqual(requests, ['readwrite']);
@@ -134,7 +156,7 @@ test('設定の保存でも再許可を求め、拒否されている場合は�
   assert.deepEqual(prompt.requests, ['readwrite']);
   assert.equal(prompt.data.localEnabled, true);
   const denied = await loadOptions({ permission: 'denied' });
-  assert.equal(denied.elements.localFolderStatus.textContent, 'アクセス不可');
+  assert.match(denied.elements.localFolderNote.textContent, /選び直し/);
   await denied.save();
   assert.equal(denied.elements.msg.dataset.error, 'true');
   assert.equal(denied.data.localEnabled, undefined);

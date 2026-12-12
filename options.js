@@ -107,32 +107,23 @@ async function save() {
 }
 
 async function renderLocalFolder() {
-  $('localSettings').hidden = !$('localEnabled').checked;
-  if ($('localSettings').hidden) {
-    $('changeFolder').open = false;
-    return;
-  }
-  const custom = $('localDirectory').value === 'selected';
+  const directory = $('localDirectory');
   const folder = selectedFolder;
-  const badge = $('localFolderStatus');
-  const allow = $('allowLocalFolder');
-  $('localFolderName').textContent = custom ? folder?.name || '未選択' : 'Chromeのダウンロード先';
-  $('resetLocalFolder').hidden = !custom;
+  const custom = directory.value === 'selected';
+  const enabled = $('localEnabled').checked;
   const supported = typeof window.showDirectoryPicker === 'function';
+  directory.disabled = !enabled;
+  $('localFolderName').hidden = !custom;
+  $('localFolderName').textContent = folder?.name || '未選択';
   $('chooseLocalFolder').disabled = !supported;
-  $('localFolderNote').textContent = !supported
-    ? 'このChromeではフォルダ選択が使えません。標準の保存先を選んでください。' : '';
-  badge.hidden = !custom;
-  if (!custom) {
-    allow.hidden = true;
-    return;
-  }
+  $('allowLocalFolder').hidden = true;
+  const note = $('localFolderNote');
+  note.textContent = enabled && !supported ? 'フォルダを選べないため、Chromeのダウンロード先を使ってください。' : '';
+  if (!enabled || !custom) return;
   const permission = await localFolderPermission(folder);
-  if (folder !== selectedFolder) return;
-  badge.dataset.state = permission === 'granted' ? 'connected' : 'needs-auth';
-  badge.textContent = { granted: '書き込み許可済み', prompt: '許可が必要', denied: 'アクセス不可' }[permission];
-  allow.hidden = permission !== 'prompt';
-  if (permission === 'denied' && supported) $('localFolderNote').textContent = '「変更」から親フォルダを選び直してください。';
+  if (folder !== selectedFolder || directory.disabled || directory.value !== 'selected') return;
+  $('allowLocalFolder').hidden = permission !== 'prompt';
+  if (permission === 'denied' && supported) note.textContent = '保存先のフォルダを選び直してください。';
 }
 
 async function ensureLocalPermission() {
@@ -140,7 +131,7 @@ async function ensureLocalPermission() {
   try {
     let permission = await localFolderPermission(folder);
     if (permission === 'prompt') permission = await folder.requestPermission({ mode: 'readwrite' });
-    if (permission === 'denied') throw new Error('「変更」から親フォルダを選び直してください。');
+    if (permission === 'denied') throw new Error('保存先のフォルダを選び直してください。');
     if (permission !== 'granted') throw new Error('親フォルダへの書き込みを許可してください。');
     if (folder !== selectedFolder) throw new Error('親フォルダが変更されました。設定を確認してください。');
   } finally {
@@ -153,21 +144,25 @@ $('allowLocalFolder').onclick = async () => {
   try { await ensureLocalPermission(); msg('親フォルダに書き込めるようになりました。'); }
   catch (e) { msg(e.message, true); }
 };
-$('chooseLocalFolder').onclick = async () => {
-  try {
-    selectedFolder = await window.showDirectoryPicker({ id: 'amazon-receipts-parent', mode: 'readwrite', startIn: selectedFolder || 'documents' });
-    $('localDirectory').value = 'selected';
-    $('changeFolder').open = false;
-    await renderLocalFolder();
-    msg('親フォルダを選びました。「設定を保存」で反映します。');
-  } catch (e) { if (e.name !== 'AbortError') msg('フォルダを選べませんでした。' + e.message, true); }
-};
-$('resetLocalFolder').onclick = () => {
-  $('localDirectory').value = 'downloads';
-  $('changeFolder').open = false;
-  selectedFolder = undefined;
-  renderLocalFolder();
-  msg('標準の保存先を選びました。「設定を保存」で反映します。');
+$('localDirectory').onchange = async () => {
+  const directory = $('localDirectory');
+  if (directory.value === 'choose') {
+    // 選択をキャンセルしても元の保存先を維持する。
+    directory.value = $('localFolderName').hidden ? 'downloads' : 'selected';
+    try {
+      selectedFolder = await window.showDirectoryPicker({
+        id: 'amazon-receipts-parent', mode: 'readwrite', startIn: selectedFolder || 'documents',
+      });
+      directory.value = 'selected';
+    } catch (e) {
+      if (e.name !== 'AbortError') msg('フォルダを選べませんでした。' + e.message, true);
+      return;
+    }
+  } else if (directory.value === 'downloads') {
+    selectedFolder = undefined;
+  }
+  await renderLocalFolder();
+  msg('「設定を保存」で反映します。');
 };
 
 async function connect(provider) {

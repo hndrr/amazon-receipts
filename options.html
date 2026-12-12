@@ -17,26 +17,16 @@
   <form id="settingsForm">
     <section aria-labelledby="localHeading">
       <h2 id="localHeading">端末への保存</h2>
-      <label class="destination"><input type="checkbox" id="localEnabled"> PDFを端末に保存する</label>
-      <input type="hidden" id="localDirectory" value="downloads">
-      <div id="localSettings" hidden>
-        <div class="local-parent">
-          <span>親フォルダ　<strong id="localFolderName">Chromeのダウンロード先</strong></span>
-          <details id="changeFolder">
-            <summary>変更</summary>
-            <div class="folder-actions">
-              <button type="button" id="chooseLocalFolder">フォルダを選ぶ</button>
-              <button type="button" id="resetLocalFolder" class="text-action" hidden>標準に戻す</button>
-            </div>
-          </details>
-        </div>
-        <div class="local-permission">
-          <span id="localFolderStatus" class="connection-status" role="status" hidden></span>
-          <button type="button" id="allowLocalFolder" hidden>アクセスを許可</button>
-        </div>
-        <p class="note">この中の <code class="inline">amazon_receipts_年</code> に保存します。</p>
-        <p id="localFolderNote" class="note"></p>
+      <div class="local-destination">
+        <label class="destination"><input type="checkbox" id="localEnabled"> PDFを端末に保存する</label>
+        <select id="localDirectory" aria-label="端末の保存先フォルダ" disabled>
+          <option value="downloads">Chromeのダウンロード先</option>
+          <option value="selected" id="localFolderName" hidden></option>
+          <option value="choose" id="chooseLocalFolder">別のフォルダを選ぶ…</option>
+        </select>
+        <button type="button" id="allowLocalFolder" hidden>アクセスを許可</button>
       </div>
+      <p id="localFolderNote" class="note" role="status"></p>
     </section>
     <section aria-labelledby="cloudHeading" class="cloud-info">
       <h2 id="cloudHeading">クラウドへの保存（任意）</h2>
