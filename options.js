@@ -1,65 +1,87 @@
 const $ = id => document.getElementById(id);
-const FIELDS = ['localEnabled', 'localDirectory', 'driveEnabled', 'googleClientId', 'driveRoot', 'freeeEnabled', 'freeeClientId', 'freeeClientSecret', 'freeeCompanyId'];
+const FIELDS = ['localEnabled', 'localDirectory', 'driveEnabled', 'driveRoot', 'freeeEnabled'];
 const DEFAULTS = { localEnabled: true, localDirectory: 'downloads', driveRoot: 'Amazon領収書' };
+const names = { google: 'Google', freee: 'freee' };
+const manualRevoke = new Set();
+const destination = provider => $(provider === 'google' ? 'driveEnabled' : 'freeeEnabled');
 let selectedFolder;
-let connections = { google: 'disconnected', freee: 'disconnected' };
-let connecting = '';
+let connections;
+let busy = false;
 const msg = (text, error = false) => {
   $('msg').textContent = text;
   $('msg').dataset.error = String(error);
 };
-const call = async cmd => {
-  const r = await chrome.runtime.sendMessage({ cmd });
+const call = async (cmd, args = {}) => {
+  const r = await chrome.runtime.sendMessage({ cmd, ...args });
   if (!r?.ok) throw new Error(r?.error || '不明なエラー');
   return r.data;
 };
 
+function displayNote(provider, text, error = false) {
+  const el = $(provider + 'ConnectionNote');
+  el.textContent = text;
+  el.dataset.error = String(error);
+}
+
 function renderConnections() {
-  for (const [provider, name] of [['google', 'Google'], ['freee', 'freee']]) {
-    const state = connections[provider];
-    const busy = connecting === provider;
+  for (const [provider, name] of Object.entries(names)) {
+    const info = connections?.[provider];
+    const state = info?.state || 'unavailable';
     const badge = $(provider + 'Status');
-    badge.textContent = busy ? '接続中…' : { connected: '接続済み', 'needs-auth': '認証の更新が必要', disconnected: '未接続' }[state];
-    badge.dataset.state = busy ? 'connecting' : state;
-    const connect = $(provider === 'google' ? 'connectGoogle' : 'connectFreee');
+    badge.textContent = { connected: '接続済み', silent: '保存時に接続', 'needs-auth': '再接続が必要',
+      disconnected: '未接続', unavailable: '利用不可' }[state];
+    badge.dataset.state = state;
+    $(provider + 'Destination').textContent = info?.destination || '';
+    const suffix = provider === 'google' ? 'Google' : 'Freee';
+    const connect = $('connect' + suffix);
     connect.textContent = name + (state === 'disconnected' ? ' に接続' : ' に再接続');
-    connect.disabled = !!connecting;
-    const disconnect = $(provider === 'google' ? 'disconnectGoogle' : 'disconnectFreee');
-    disconnect.hidden = state === 'disconnected';
-    disconnect.disabled = !!connecting;
-    $(provider + 'ConnectionNote').textContent = state === 'needs-auth'
-      ? '再接続して認証を更新してください。'
-      : state === 'connected' ? ''
-      : 'この保存先を使うには、接続設定を入力して接続してください。';
+    connect.disabled = busy || !info;
+    const disconnect = $('disconnect' + suffix);
+    disconnect.hidden = !info || state === 'disconnected';
+    disconnect.disabled = busy;
+    const enabled = destination(provider);
+    enabled.disabled = busy || !['connected', 'silent'].includes(state);
+    if (!['connected', 'silent'].includes(state)) enabled.checked = false;
   }
-  $('save').disabled = !!connecting;
+  $('save').disabled = busy;
+  $('clearHistory').disabled = busy || !connections?.hasHistory;
+  $('migration').hidden = !connections?.google.legacy && !connections?.freee.legacy;
 }
 
 async function refreshConnections() {
-  connections = await call('connection-status');
+  try {
+    const next = await call('connection-status');
+    for (const provider of Object.keys(names)) {
+      const info = next[provider];
+      if (connections && connections[provider].binding !== info.binding) destination(provider).checked = false;
+      $(provider + 'Credentials').open = !info.configured;
+      $(provider + 'Manual').hidden = !info.legacy && !manualRevoke.has(provider);
+      $(provider + 'ClientId').placeholder = info.configured ? '登録済み（変更時のみ入力）' : '';
+      if (provider === 'freee') $('freeeClientSecret').placeholder = info.configured ? '登録済み（変更時のみ入力）' : '';
+      displayNote(provider, info.state === 'needs-auth' ? '接続設定を確認して再接続してください。' : '');
+    }
+    connections = next;
+    $('recovery').hidden = true;
+  } catch (e) {
+    connections = null;
+    $('recoveryText').textContent = e.message;
+    $('recovery').hidden = false;
+    $('googleManual').hidden = $('freeeManual').hidden = false;
+  }
   renderConnections();
 }
 
 async function load() {
   for (const el of document.querySelectorAll('[data-redirect]')) el.textContent = chrome.identity.getRedirectURL();
+  await refreshConnections();
   const s = { ...DEFAULTS, ...(await chrome.storage.local.get(FIELDS)) };
   for (const k of FIELDS) {
     const el = $(k);
-    if (el.type === 'checkbox') el.checked = !!s[k];
-    else if (k !== 'freeeCompanyId') el.value = s[k] || '';
+    if (el.type === 'checkbox') el.checked = !!s[k] && !el.disabled;
+    else el.value = s[k] || '';
   }
-  if (s.freeeCompanyId) {
-    $('freeeCompanyId').replaceChildren(new Option('事業所ID ' + s.freeeCompanyId, s.freeeCompanyId, true, true));
-  }
-  $('googleCredentials').open = !s.googleClientId;
-  $('freeeCredentials').open = !s.freeeClientId || !s.freeeClientSecret;
   if (s.localDirectory === 'selected') selectedFolder = await localFolderHandle().catch(() => undefined);
   await renderLocalFolder();
-  await refreshConnections();
-  if (connections.freee === 'connected') {
-    try { await loadCompanies(); }
-    catch (e) { msg('事業所一覧を取得できませんでした。' + e.message, true); }
-  }
 }
 
 async function save() {
@@ -69,15 +91,13 @@ async function save() {
     v[k] = el.type === 'checkbox' ? el.checked : el.value.trim();
   }
   if (!v.localEnabled && !v.driveEnabled && !v.freeeEnabled) throw new Error('保存先を1つ以上選んでください');
-  if (v.freeeEnabled && !v.freeeCompanyId) {
-    $('freeeCompanyId').focus();
-    throw new Error('freeeに接続して「保存する事業所」を選んでください。');
-  }
   if (v.localDirectory === 'selected') {
     if (v.localEnabled) await ensureLocalPermission();
     if (selectedFolder) await localFolderHandle(selectedFolder);
   } else await localFolderHandle(null);
-  await chrome.storage.local.set(v);
+  await call('save-settings', { settings: {
+    ...v, googleBinding: connections?.google.binding, freeeBinding: connections?.freee.binding,
+  } });
 }
 
 async function renderLocalFolder() {
@@ -136,63 +156,86 @@ $('resetLocalFolder').onclick = () => {
   msg('標準の保存先を選びました。「設定を保存」で反映します。');
 };
 
-async function loadCompanies() {
-  const list = await call('freee-companies');
-  const sel = $('freeeCompanyId');
-  const current = sel.value;
-  sel.replaceChildren(new Option('事業所を選択してください', ''));
-  for (const c of list) sel.append(new Option(c.name + '（' + c.id + '）', c.id, false, String(c.id) === current));
-  if (!current && list.length === 1) sel.value = String(list[0].id);
-}
-
 async function connect(provider) {
-  if (connecting) return;
-  connecting = provider;
+  if (busy || !connections) return;
+  if (!$(provider + 'Consent').checked) {
+    displayNote(provider, '送信内容と規約を確認して同意欄にチェックを入れてください。', true);
+    return;
+  }
+  const clientId = $(provider + 'ClientId').value.trim();
+  const secret = provider === 'freee' ? $('freeeClientSecret').value.trim() : undefined;
+  if (!connections[provider].configured && (!clientId || (provider === 'freee' && !secret))) {
+    displayNote(provider, '接続設定を入力してください。', true);
+    return;
+  }
+  busy = true;
   renderConnections();
+  displayNote(provider, '接続中…');
   msg('');
   try {
-    // 接続にはそのサービスの認証情報だけを反映する。保存先はフォーム送信時に確定する。
-    const keys = provider === 'google' ? ['googleClientId'] : ['freeeClientId', 'freeeClientSecret'];
-    await chrome.storage.local.set(Object.fromEntries(keys.map(key => [key, $(key).value.trim()])));
-    await call('connect-' + provider);
-    if (provider === 'freee') {
-      await loadCompanies();
-      msg('freee に接続しました。保存する事業所を確認し、「設定を保存」を押してください。');
-    } else {
-      msg('Google に接続しました。保存先の変更は「設定を保存」で反映します。');
-    }
-  } catch (e) { msg(e.message, true); }
+    // ユーザー操作から直接、選択したサービスのホストだけを要求する。
+    if (!await chrome.permissions.request(CLOUD_HOSTS[provider])) throw new Error('通信の許可が必要です。接続していません。');
+    await call('connect-' + provider, { clientId, secret, consent: true });
+    manualRevoke.delete(provider);
+    $(provider + 'ClientId').value = '';
+    $(provider + 'Consent').checked = false;
+    await refreshConnections();
+    displayNote(provider, '送信先を確認し、保存をオンにして「設定を保存」を押してください。');
+  } catch (e) { displayNote(provider, e.message, true); }
   finally {
-    connecting = '';
-    try { await refreshConnections(); } catch (e) { msg(e.message, true); }
+    if (provider === 'freee') $('freeeClientSecret').value = '';
+    busy = false;
+    renderConnections();
   }
 }
 
 async function disconnect(provider) {
-  if (connecting) return;
+  if (busy) return;
+  const warning = provider === 'google'
+    ? 'Google Driveとの接続を解除しますか？ 同じGoogle Cloudプロジェクトの他のアプリの認可も取り消される場合があります。'
+    : 'freeeとの接続を解除しますか？ 送信履歴と送信済みのPDFは残ります。';
+  if (!window.confirm(warning)) return;
+  busy = true;
+  renderConnections();
   try {
-    await call('disconnect-' + provider);
+    const { revoked } = await call('disconnect-' + provider);
+    if (!revoked) manualRevoke.add(provider);
+    $(provider + 'ClientId').value = '';
+    if (provider === 'freee') $('freeeClientSecret').value = '';
+    $(provider + 'Consent').checked = false;
     await refreshConnections();
-    msg((provider === 'google' ? 'Google Drive' : 'freee') + 'の接続を、この拡張機能から解除しました。');
-  } catch (e) { msg(e.message, true); }
+    displayNote(provider, revoked ? '端末の接続情報を削除し、トークンを無効にしました。'
+      : '端末の接続情報を削除しました。トークンの失効を確認できません。下のリンクから連携を解除してください。', !revoked);
+  } catch (e) { displayNote(provider, e.message, true); }
+  finally { busy = false; renderConnections(); }
 }
 
+$('clearHistory').onclick = async () => {
+  if (!window.confirm('すべての事業所の送信履歴を削除しますか？ 同じPDFを再送する場合があります。freeeのファイルは削除しません。')) return;
+  try {
+    await call('clear-history');
+    await refreshConnections();
+    msg('送信履歴を削除しました。');
+  } catch (e) { msg(e.message, true); }
+};
+$('resetVault').onclick = async () => {
+  if (!window.confirm('両サービスの端末内の接続情報と送信履歴を削除します。再送にご注意ください。各サービス側の連携は別途解除してください。')) return;
+  try {
+    await call('reset-vault');
+    await refreshConnections();
+    $('googleManual').hidden = $('freeeManual').hidden = false;
+    msg('各サービス側でも連携を解除してから、接続情報を再入力してください。');
+  } catch (e) { msg(e.message, true); }
+};
 $('settingsForm').onsubmit = async e => {
   e.preventDefault();
-  try { await save(); msg('設定を保存しました。'); }
+  if (busy) return;
+  try { await save(); msg('保存しました。'); }
   catch (e) { msg(e.message, true); }
 };
 $('connectGoogle').onclick = () => connect('google');
 $('connectFreee').onclick = () => connect('freee');
 $('disconnectGoogle').onclick = () => disconnect('google');
 $('disconnectFreee').onclick = () => disconnect('freee');
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (changes.googleToken || changes.freeeToken)) {
-    refreshConnections().catch(e => msg(e.message, true));
-  }
-});
-window.addEventListener('focus', () => {
-  renderLocalFolder();
-  refreshConnections().catch(e => msg(e.message, true));
-});
+window.addEventListener('focus', () => { renderLocalFolder(); });
 load().catch(e => msg(e.message, true));

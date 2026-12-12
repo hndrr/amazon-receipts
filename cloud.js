@@ -1,36 +1,30 @@
-// Google Drive と freee ファイルボックスへの送信。background.js から読み込む。
-// 設定は chrome.storage.local（options.html で入力）、トークンも chrome.storage.local に置く。
-
+// 認証情報は auth.js / vault.js に集約。通常の設定に含めない。
 const DEFAULTS = {
-  localEnabled: true,
-  localDirectory: 'downloads',
-  driveEnabled: false,
-  googleClientId: '',
-  driveRoot: 'Amazon領収書',
-  freeeEnabled: false,
-  freeeClientId: '',
-  freeeClientSecret: '',
-  freeeCompanyId: '',
+  localEnabled: true, localDirectory: 'downloads',
+  driveEnabled: false, driveRoot: 'Amazon領収書', freeeEnabled: false,
 };
 
 async function getSettings() {
-  return { ...DEFAULTS, ...(await chrome.storage.local.get(Object.keys(DEFAULTS))) };
+  const settings = await chrome.storage.local.get(Object.keys(DEFAULTS));
+  return { ...DEFAULTS, ...settings };
 }
 
-// 設定画面には接続の状態だけを返し、トークンやSecretを渡さない。
-async function connectionStatus() {
-  const { googleToken: google, freeeToken: freee } = await chrome.storage.local.get(['googleToken', 'freeeToken']);
-  const usable = t => t?.accessToken && t.expiresAt > Date.now() + 60000;
-  return {
-    google: !google?.accessToken ? 'disconnected' : usable(google) ? 'connected' : 'needs-auth',
-    freee: !freee?.accessToken && !freee?.refreshToken ? 'disconnected'
-      : usable(freee) || freee?.refreshToken ? 'connected' : 'needs-auth',
+async function saveSettings(input) {
+  const settings = {
+    localEnabled: !!input.localEnabled, localDirectory: input.localDirectory === 'selected' ? 'selected' : 'downloads',
+    driveRoot: input.driveRoot?.trim() || DEFAULTS.driveRoot,
+    driveEnabled: !!input.driveEnabled, freeeEnabled: !!input.freeeEnabled,
   };
-}
-
-async function disconnectCloud(provider) {
-  if (!['google', 'freee'].includes(provider)) throw new Error('不明な接続先です');
-  await chrome.storage.local.remove(provider + 'Token');
+  if (!settings.localEnabled && !settings.driveEnabled && !settings.freeeEnabled) throw new Error('保存先を選んでください。');
+  for (const provider of ['google', 'freee']) {
+    if (!settings[enabledKey(provider)]) continue;
+    await requirePermission(provider);
+    const auth = await readPrivate(provider + 'Auth');
+    if (!auth?.binding || auth.needsAuth || auth.binding !== input[provider + 'Binding']) {
+      throw new Error('接続先が変わりました。設定を開き直して送信先を確認してください。');
+    }
+  }
+  await chrome.storage.local.set(settings);
 }
 
 // ファイル名 amazon_receipts_YYYY/YYYYMMDD_Amazon_<注文番号>_<金額>[_...].pdf から日付と金額を取り出す
@@ -67,45 +61,16 @@ function b64ToBlob(b64, type = 'application/pdf') {
 
 // ---------- Google Drive ----------
 
-async function googleToken(interactive) {
-  const { googleToken: t } = await chrome.storage.local.get('googleToken');
-  if (t && t.expiresAt > Date.now() + 60000) return t.accessToken;
-  const { googleClientId } = await getSettings();
-  if (!googleClientId) throw new Error('Google のクライアントIDが設定されていません');
-  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-  url.search = new URLSearchParams({
-    client_id: googleClientId,
-    response_type: 'token',
-    redirect_uri: chrome.identity.getRedirectURL(),
-    scope: 'https://www.googleapis.com/auth/drive.file',
-    ...(interactive ? {} : { prompt: 'none' }),
-  });
-  let redirect;
-  try {
-    redirect = await chrome.identity.launchWebAuthFlow({ url: url.href, interactive });
-  } catch (e) {
-    if (!interactive) return googleToken(true);
-    throw new Error(`Google に接続できませんでした（${e.message || e}）`);
-  }
-  const p = new URLSearchParams(new URL(redirect).hash.slice(1));
-  if (!p.get('access_token')) {
-    if (!interactive) return googleToken(true);
-    throw new Error(`Google に接続できませんでした（${p.get('error') || '不明'}）`);
-  }
-  const accessToken = p.get('access_token');
-  await chrome.storage.local.set({
-    googleToken: { accessToken, expiresAt: Date.now() + Number(p.get('expires_in') || 3600) * 1000 },
-  });
-  return accessToken;
-}
-
 async function drive(path, init = {}, token) {
-  const res = await fetch(`https://www.googleapis.com${path}`, {
+  const res = await cloudFetch(`https://www.googleapis.com${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) },
   });
-  if (!res.ok) throw new Error(`Google Drive ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  return res.json();
+  if (!res.ok) {
+    if (res.status === 401) await chrome.storage.session.remove('googleToken');
+    throw new Error('Google Drive ' + res.status + (res.status === 401 ? ' ' + reauth : ''));
+  }
+  return res.json().catch(() => { throw new Error('Google Driveの応答を読み取れません。'); });
 }
 
 const q = s => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -140,26 +105,17 @@ async function driveFolder(token, name, parent) {
   return r.id;
 }
 
-// 同時に保存しても、フォルダやファイルの確認と作成が重ならないよう1件ずつ送る
-function serial() {
-  let tail = Promise.resolve();
-  return fn => {
-    const run = tail.then(fn);
-    tail = run.catch(() => {});
-    return run;
-  };
-}
-const driveQueue = serial();
-const freeeQueue = serial();
-
-function uploadToDrive(blob, filename) {
-  return driveQueue(() => uploadToDriveNow(blob, filename));
+function uploadToDrive(blob, filename, binding) {
+  return driveQueue(async () => {
+    await checkDestination('google', binding);
+    return uploadToDriveNow(blob, filename);
+  });
 }
 
 async function uploadToDriveNow(blob, filename) {
   const s = await getSettings();
   const info = parseName(filename);
-  const token = await googleToken(false);
+  const token = await googleToken();
   let parent = await driveFolder(token, s.driveRoot || DEFAULTS.driveRoot, 'root');
   if (info.year) parent = await driveFolder(token, info.year, parent);
   if (info.month) parent = await driveFolder(token, info.month, parent);
@@ -173,101 +129,32 @@ async function uploadToDriveNow(blob, filename) {
 
 // ---------- freee ----------
 
-const FREEE_AUTH = 'https://accounts.secure.freee.co.jp/public_api/authorize';
-const FREEE_TOKEN = 'https://accounts.secure.freee.co.jp/public_api/token';
-
-function randomString(n = 48) {
-  const a = new Uint8Array(n);
-  crypto.getRandomValues(a);
-  return btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-async function sha256b64url(s) {
-  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
-  return btoa(String.fromCharCode(...new Uint8Array(d))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-async function freeeTokenRequest(params) {
-  const { freeeClientId, freeeClientSecret } = await getSettings();
-  const res = await fetch(FREEE_TOKEN, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: freeeClientId,
-      client_secret: freeeClientSecret,
-      redirect_uri: chrome.identity.getRedirectURL(),
-      ...params,
-    }),
-  });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok || !j.access_token) throw new Error(`freee の認証に失敗しました（${j.error_description || j.error || res.status}）`);
-  const t = {
-    accessToken: j.access_token,
-    refreshToken: j.refresh_token,
-    expiresAt: Date.now() + Number(j.expires_in || 21600) * 1000,
-  };
-  await chrome.storage.local.set({ freeeToken: t });
-  return t.accessToken;
-}
-
-async function connectFreee() {
-  const { freeeClientId, freeeClientSecret } = await getSettings();
-  if (!freeeClientId || !freeeClientSecret) throw new Error('freee のClient IDとClient Secretを入れてください');
-  const state = randomString(16);
-  const verifier = randomString(48);
-  const url = new URL(FREEE_AUTH);
-  url.search = new URLSearchParams({
-    response_type: 'code',
-    client_id: freeeClientId,
-    redirect_uri: chrome.identity.getRedirectURL(),
-    state,
-    code_challenge: await sha256b64url(verifier),
-    code_challenge_method: 'S256',
-  });
-  const redirect = await chrome.identity.launchWebAuthFlow({ url: url.href, interactive: true });
-  const p = new URL(redirect).searchParams;
-  if (p.get('state') !== state) throw new Error('freee からの応答が正しくありません');
-  if (!p.get('code')) throw new Error(`freee に接続できませんでした（${p.get('error') || '不明'}）`);
-  await freeeTokenRequest({ grant_type: 'authorization_code', code: p.get('code'), code_verifier: verifier });
-}
-
-async function freeeToken() {
-  const { freeeToken: t } = await chrome.storage.local.get('freeeToken');
-  if (!t) throw new Error('freee に接続されていません（設定画面から接続してください）');
-  if (t.expiresAt > Date.now() + 60000) return t.accessToken;
-  return freeeTokenRequest({ grant_type: 'refresh_token', refresh_token: t.refreshToken });
-}
-
-async function freeeApi(path, init = {}) {
-  const token = await freeeToken();
-  const res = await fetch(`https://api.freee.co.jp${path}`, {
+async function freeeApi(path, init, token) {
+  const res = await cloudFetch(`https://api.freee.co.jp${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) },
   });
-  const j = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const msg = j.errors?.flatMap(e => e.messages || []).join(' ') || j.message || res.status;
-    throw new Error(`freee ${res.status}: ${msg}`);
+    if (res.status === 401) await chrome.storage.session.remove('freeeToken');
+    throw new Error('freee ' + res.status + (res.status === 401 ? ' ' + reauth : ''));
   }
-  return j;
+  return res.json().catch(() => { throw new Error('freeeの応答を読み取れません。'); });
 }
 
-async function freeeCompanies() {
-  const j = await freeeApi('/api/1/companies');
-  return (j.companies || []).map(c => ({ id: c.id, name: c.display_name || c.name || String(c.id) }));
-}
-
-function uploadToFreee(blob, filename, meta = {}) {
-  return freeeQueue(() => uploadToFreeeNow(blob, filename, meta));
+function uploadToFreee(blob, filename, meta = {}, binding) {
+  return freeeQueue(async () => {
+    await checkDestination('freee', binding);
+    return uploadToFreeeNow(blob, filename, meta);
+  });
 }
 
 async function uploadToFreeeNow(blob, filename, meta) {
-  const s = await getSettings();
-  if (!s.freeeCompanyId) throw new Error('freee の事業所が選ばれていません');
+  const auth = await readPrivate('freeeAuth');
+  if (!auth?.binding || !auth.companyId) throw new Error('freee の事業所が選ばれていません');
   const info = parseName(filename);
-  const companyPrefix = `${s.freeeCompanyId}/`;
+  const companyPrefix = `${auth.companyId}/`;
   const key = companyPrefix + info.name;
-  const { freeeSent = {} } = await chrome.storage.local.get('freeeSent');
+  const freeeSent = await readPrivate('sentHistory') || {};
   if (freeeSent[key]) return 'skip';
   const pdf = amazonPdfParts(info.name);
   if (pdf) {
@@ -278,7 +165,7 @@ async function uploadToFreeeNow(blob, filename, meta) {
     }
   }
   const form = new FormData();
-  form.append('company_id', String(s.freeeCompanyId));
+  form.append('company_id', String(auth.companyId));
   form.append('receipt', blob, info.name);
   form.append('description', info.name.replace(/\.pdf$/, ''));
   form.append('receipt_metadatum_partner_name', 'Amazon');
@@ -287,10 +174,15 @@ async function uploadToFreeeNow(blob, filename, meta) {
   // 1注文に請求書が複数あると、ファイル名の金額は注文全体の額なので送らない
   if (info.amount != null && !meta.noAmount) form.append('receipt_metadatum_amount', String(info.amount));
   form.append('document_type', info.isInvoice ? 'invoice' : 'receipt');
-  const j = await freeeApi('/api/1/receipts', { method: 'POST', body: form });
-  const { freeeSent: latest = {} } = await chrome.storage.local.get('freeeSent');
-  latest[key] = j.receipt?.id || true;
-  await chrome.storage.local.set({ freeeSent: latest });
+  const token = await freeeToken(auth.companyId);
+  const j = await freeeApi('/api/1/receipts', { method: 'POST', body: form }, token);
+  freeeSent[key] = j.receipt?.id || true;
+  try {
+    await writePrivate('sentHistory', freeeSent);
+  } catch {
+    await chrome.storage.local.set({ freeeEnabled: false });
+    throw new Error('送信済みですが履歴を保存できませんでした。再送する前にfreeeを確認してください。');
+  }
   return 'ok';
 }
 
@@ -304,15 +196,37 @@ async function pdfFrom(res) {
   return blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
 }
 
-// 設定で有効にした送り先（Drive・freee）へ送る。入れた先と失敗を返す。
-async function sendToCloud(blob, filename, meta = {}) {
-  const s = await getSettings();
-  const saved = [], errors = [];
-  if (s.driveEnabled) {
-    try { await uploadToDrive(blob, filename); saved.push('Google Drive'); } catch (e) { errors.push(`Drive: ${e.message || e}`); }
+// 端末保存や他のアップロードを待つ間に、接続先が変わった場合は送信しない。
+async function checkDestination(provider, binding) {
+  const auth = await readPrivate(provider + 'Auth');
+  if (!(await getSettings())[enabledKey(provider)] || (binding !== undefined && (auth?.binding ?? null) !== binding)) {
+    throw new Error('接続先が変わりました。設定を確認してください。');
   }
-  if (s.freeeEnabled) {
-    try { await uploadToFreee(blob, filename, meta); saved.push('freee'); } catch (e) { errors.push(`freee: ${e.message || e}`); }
+}
+
+async function cloudPlan(settings) {
+  if (!settings.driveEnabled && !settings.freeeEnabled) return {};
+  try {
+    const vault = await readVault();
+    return {
+      google: settings.driveEnabled ? vault.googleAuth?.binding ?? null : undefined,
+      freee: settings.freeeEnabled ? vault.freeeAuth?.binding ?? null : undefined,
+    };
+  } catch (e) {
+    return { error: e.message || VAULT_ERROR };
+  }
+}
+
+// 設定で有効にした送り先（Drive・freee）へ送る。入れた先と失敗を返す。
+async function sendToCloud(blob, filename, meta = {}, plan) {
+  plan ??= await cloudPlan(await getSettings());
+  const saved = [], errors = [];
+  if (plan.error) return { saved, errors: [plan.error] };
+  if (plan.google !== undefined) {
+    try { await uploadToDrive(blob, filename, plan.google); saved.push('Google Drive'); } catch (e) { errors.push(`Drive: ${e.message || e}`); }
+  }
+  if (plan.freee !== undefined) {
+    try { await uploadToFreee(blob, filename, meta, plan.freee); saved.push('freee'); } catch (e) { errors.push(`freee: ${e.message || e}`); }
   }
   return { saved, errors };
 }

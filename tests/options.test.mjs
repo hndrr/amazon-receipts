@@ -8,23 +8,12 @@ const html = readFileSync(new URL('../options.html', import.meta.url), 'utf8');
 const localFiles = readFileSync(new URL('../local-files.js', import.meta.url), 'utf8');
 const script = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
 
-async function loadOptions({ permission = 'prompt', settings = {}, companies = [] } = {}) {
+async function loadOptions({ permission = 'prompt', settings = {}, granted = true, confirmed = true } = {}) {
   const { cloud, data } = loadCloud({ settings: { localDirectory: 'selected', ...settings } });
   const elements = {};
   for (const [tag, id] of html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)) {
     elements[id] = { type: tag.includes('type="checkbox"') ? 'checkbox' : 'text', value: '', dataset: {} };
   }
-  class Option {
-    constructor(text, value, defaultSelected, selected) {
-      this.value = String(value);
-      this.selected = selected;
-    }
-  }
-  Object.assign(elements.freeeCompanyId, {
-    replaceChildren(option) { this.value = option.value; },
-    append(option) { if (option.selected) this.value = option.value; },
-    focus() {},
-  });
   const requests = [], commands = [];
   const folder = {
     name: 'Test',
@@ -35,22 +24,30 @@ async function loadOptions({ permission = 'prompt', settings = {}, companies = [
       return permission;
     },
   };
-  cloud.chrome.storage.onChanged = { addListener() {} };
-  cloud.chrome.runtime = { async sendMessage({ cmd }) {
-    commands.push(cmd);
-    const state = { google: 'disconnected', freee: 'disconnected' };
-    return { ok: true, data: cmd === 'freee-companies' ? companies : state };
+  const hosts = [];
+  cloud.chrome.permissions.request = async args => { hosts.push(...args.origins); return granted; };
+  const state = { google: { state: 'disconnected' }, freee: { state: 'disconnected' }, hasHistory: true };
+  cloud.chrome.runtime = { async sendMessage(input) {
+    commands.push(input);
+    if (input.cmd === 'save-settings') await cloud.saveSettings(input.settings);
+    if (input.cmd.startsWith('connect-')) {
+      const provider = input.cmd.split('-')[1];
+      state[provider] = { state: 'connected', destination: 'テスト送信先', configured: true, binding: 'confirmed' };
+    }
+    if (input.cmd.startsWith('disconnect-')) return { ok: true, data: { revoked: false } };
+    return { ok: true, data: structuredClone(state) };
   } };
   const context = vm.createContext({
-    chrome: cloud.chrome, Option,
-    window: { addEventListener() {}, showDirectoryPicker() {} },
+    chrome: cloud.chrome,
+    window: { confirm: () => confirmed, addEventListener() {}, showDirectoryPicker() {} },
     document: { getElementById: id => elements[id], querySelectorAll: () => [] },
   });
+  vm.runInContext(readFileSync(new URL('../cloud-permissions.js', import.meta.url), 'utf8'), context);
   vm.runInContext(localFiles, context);
   context.localFolderHandle = async () => folder;
   await vm.runInContext(script, context);
   const save = () => elements.settingsForm.onsubmit({ preventDefault() {} });
-  return { elements, data, commands, requests, save };
+  return { elements, data, commands, requests, save, hosts };
 }
 
 test('親フォルダの再許可はユーザー操作時に求め、許可済みなら再度求めない', async () => {
@@ -78,33 +75,48 @@ test('設定の保存でも再許可を求め、拒否されている場合は�
   assert.deepEqual(denied.requests, []);
 });
 
-test('接続時はフォルダの再許可を求めず、対象サービスの認証情報だけを保存する', async () => {
-  const { elements, commands, requests, data } = await loadOptions();
+test('同意と対象ホストの許可が必要で、権限拒否時には接続しない', async () => {
+  const { elements, hosts, commands } = await loadOptions({ granted: false });
+  elements.googleClientId.value = 'google';
+  await elements.connectGoogle.onclick();
+  assert.deepEqual(hosts, []);
+  elements.googleConsent.checked = true;
+  await elements.connectGoogle.onclick();
+  assert.deepEqual(hosts, ['https://www.googleapis.com/*', 'https://oauth2.googleapis.com/*']);
+  assert.equal(elements.googleConnectionNote.dataset.error, 'true');
+  assert.equal(commands.some(c => c.cmd === 'connect-google'), false);
+});
+
+test('対象サービスの資格情報だけを送る。接続後も明示的に保存をオンにするまで無効', async () => {
+  const { elements, commands, requests, data, hosts } = await loadOptions();
   elements.googleClientId.value = 'google';
   elements.freeeClientId.value = 'freee';
-  elements.driveEnabled.checked = true;
+  elements.freeeClientSecret.value = 'secret';
+  elements.googleConsent.checked = true;
   await elements.connectGoogle.onclick();
-  assert.ok(commands.includes('connect-google'));
-  assert.equal(data.googleClientId, 'google');
-  assert.equal(data.freeeClientId, undefined);
+  const g = commands.find(c => c.cmd === 'connect-google');
+  assert.equal(g.clientId, 'google');
+  assert.equal(g.secret, undefined);
+  elements.freeeConsent.checked = true;
   await elements.connectFreee.onclick();
-  assert.ok(commands.includes('connect-freee'));
-  assert.equal(data.freeeClientId, 'freee');
-  assert.equal(data.driveEnabled, undefined);
+  const f = commands.find(c => c.cmd === 'connect-freee');
+  assert.equal(f.secret, 'secret');
+  assert.deepEqual(hosts.slice(-2), ['https://accounts.secure.freee.co.jp/*', 'https://api.freee.co.jp/*']);
+  assert.equal(elements.freeeClientSecret.value, '');
+  assert.equal(elements.freeeDestination.textContent, 'テスト送信先');
+  assert.equal(elements.driveEnabled.checked, false);
+  assert.equal(elements.freeeEnabled.checked, false);
+  assert.deepEqual(data, { localDirectory: 'selected' });
   assert.deepEqual(requests, []);
 });
 
-test('以前の事業所が候補にない場合は送信先を選ぶまで設定を保存しない', async () => {
-  const { elements, data, save } = await loadOptions({
-    settings: { freeeCompanyId: '1', freeeEnabled: true, localEnabled: false },
-    companies: [{ id: 2, name: 'A' }, { id: 3, name: 'B' }],
-  });
-  await elements.connectFreee.onclick();
-  assert.equal(elements.freeeCompanyId.value, '');
-  await save();
-  assert.match(elements.msg.textContent, /事業所/);
-  assert.equal(data.freeeCompanyId, '1');
-  elements.freeeCompanyId.value = '2';
-  await save();
-  assert.equal(data.freeeCompanyId, '2');
+test('解除や履歴削除の確認キャンセルと手動解除案内', async () => {
+  const cancel = await loadOptions({ confirmed: false });
+  await cancel.elements.disconnectGoogle.onclick();
+  await cancel.elements.clearHistory.onclick();
+  assert.deepEqual(cancel.commands.map(c => c.cmd), ['connection-status']);
+  const { elements } = await loadOptions();
+  await elements.disconnectFreee.onclick();
+  assert.equal(elements.freeeManual.hidden, false);
+  assert.match(elements.freeeConnectionNote.textContent, /失効を確認できません/);
 });

@@ -4,62 +4,24 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { loadCloud } from './load-cloud.mjs';
 
-const later = () => Date.now() + 3600000;
-const expired = () => Date.now() - 1000;
-const token = expiresAt => ({ accessToken: 'private-access-token', expiresAt });
-
-test('接続状態はトークンを返さず、通信や認証画面を起動せずに取得できる', async () => {
-  const { cloud, calls, flows } = loadCloud({
-    store: { googleToken: token(later()), freeeToken: { ...token(later()), refreshToken: 'private-refresh-token' } },
-  });
-  const status = structuredClone(await cloud.connectionStatus());
-  assert.deepEqual(status, { google: 'connected', freee: 'connected' });
-  assert.ok(!JSON.stringify(status).includes('private-'));
-  assert.equal(calls.length, 0);
-  assert.equal(flows.length, 0);
-});
-
-test('未接続・Googleの期限切れ・freeeの自動更新可否を区別する', async () => {
-  const empty = loadCloud();
-  assert.deepEqual(structuredClone(await empty.cloud.connectionStatus()), { google: 'disconnected', freee: 'disconnected' });
-  const refreshable = loadCloud({
-    store: { googleToken: token(expired()), freeeToken: { ...token(expired()), refreshToken: 'refresh' } },
-  });
-  assert.deepEqual(structuredClone(await refreshable.cloud.connectionStatus()), { google: 'needs-auth', freee: 'connected' });
-  const noRefresh = loadCloud({ store: { freeeToken: token(expired()) } });
-  assert.equal((await noRefresh.cloud.connectionStatus()).freee, 'needs-auth');
-});
-
-for (const provider of ['google', 'freee']) {
-  test(provider + 'だけの接続を解除し、もう一方の接続・設定・送信履歴を保つ', async () => {
-    const { cloud, data } = loadCloud({
-      settings: { driveEnabled: true, freeeEnabled: true, freeeCompanyId: '123', driveRoot: '領収書' },
-      store: { googleToken: token(later()), freeeToken: token(later()), freeeSent: { '123/sent.pdf': 456 } },
-    });
-    const before = structuredClone(data);
-    await cloud.disconnectCloud(provider);
-    delete before[provider + 'Token'];
-    assert.deepEqual(data, before);
-    await assert.rejects(cloud.disconnectCloud('other'), /不明な接続先/);
-  });
-}
-
 function loadBackground() {
-  const { cloud, data } = loadCloud({ store: { googleToken: token(later()), freeeToken: token(later()) } });
+  const { cloud, data } = loadCloud();
   const listeners = [], clicks = [];
   let opened = 0;
   const optionsUrl = 'chrome-extension://test-extension/options.html';
   cloud.chrome.runtime = {
+    id: 'test-extension', onInstalled: { addListener() {} }, onStartup: { addListener() {} },
     getURL: path => 'chrome-extension://test-extension/' + path,
     async openOptionsPage() { opened++; },
     onMessage: { addListener: listener => listeners.push(listener) },
   };
   cloud.chrome.action = { onClicked: { addListener: listener => clicks.push(listener) } };
+  vm.runInContext(readFileSync(new URL('../local-files.js', import.meta.url), 'utf8'), cloud);
   cloud.importScripts = () => {};
   vm.runInContext(readFileSync(new URL('../background.js', import.meta.url), 'utf8'), cloud);
   const request = (cmd, sender, params = {}) => new Promise(resolve => {
     let handled = false;
-    for (const listener of listeners) handled = listener({ cmd, ...params }, sender, resolve) || handled;
+    for (const listener of listeners) handled = listener({ cmd, ...params }, { frameId: 0, id: 'test-extension', ...sender }, resolve) || handled;
     if (!handled) resolve(undefined);
   });
   return { request, clicks, data, cloud, optionsUrl, opened: () => opened };
@@ -77,15 +39,18 @@ test('ツールバーとAmazonパネルから設定を開ける', async () => {
 
 test('接続状態・接続解除は設定画面からのみ実行できる', async () => {
   const bg = loadBackground();
+  await bg.cloud.writePrivate('googleAuth', { legacy: true, clientId: 'google' });
+  await bg.cloud.writePrivate('freeeAuth', { legacy: true, clientId: 'freee' });
   const amazon = { tab: { id: 1 }, url: 'https://www.amazon.co.jp/your-orders/orders' };
   assert.equal(await bg.request('connection-status', amazon), undefined);
   assert.equal(await bg.request('disconnect-google', amazon), undefined);
-  assert.ok(bg.data.googleToken);
+
   assert.equal(await bg.request('disconnect-google', { url: bg.optionsUrl + '.other' }), undefined);
+  assert.ok(bg.data.googleAuth);
   const response = await bg.request('disconnect-google', { url: bg.optionsUrl + '?from=panel' });
   assert.equal(response.ok, true);
-  assert.equal(bg.data.googleToken, undefined);
-  assert.ok(bg.data.freeeToken);
+  assert.equal(bg.data.googleAuth, undefined);
+  assert.ok(bg.data.freeeAuth);
 });
 
 const bytes = '%PDF-1.7\noriginal';
@@ -160,4 +125,25 @@ test('AmazonがPDFを返さなかった場合はどの保存先にも書き込�
   bg.cloud.sendToCloud = async () => writes.push('cloud');
   assert.match((await bg.save()).error, /PDF ではない/);
   assert.deepEqual(writes, []);
+});
+
+test('注文履歴以外、サブフレーム、別の拡張からの保存要求を無視する', async () => {
+  const bg = loadBackground();
+  const valid = { tab: { id: 1 }, url: 'https://www.amazon.co.jp/your-orders/orders' };
+  for (const bad of [{ frameId: 1 }, { id: 'other' }, { url: valid.url + '-fake' },
+    { url: 'https://www.amazon.co.jp/' }, { url: 'https://example.com/your-orders/orders' }]) {
+    for (const cmd of ['pdf', 'download']) assert.equal(await bg.request(cmd, { ...valid, ...bad }, { filename }), undefined);
+  }
+});
+
+test('履歴削除は設定画面からだけ可能。接続を維持する', async () => {
+  const bg = loadBackground();
+  await bg.cloud.writePrivate('sentHistory', { sample: 123 });
+  await bg.cloud.writePrivate('freeeAuth', { binding: 'current' });
+  const sender = { url: 'https://www.amazon.co.jp/your-orders/orders', tab: { id: 1 } };
+  assert.equal(await bg.request('clear-history', sender), undefined);
+  assert.ok(bg.data.sentHistory);
+  assert.equal((await bg.request('clear-history', { url: bg.optionsUrl })).ok, true);
+  assert.equal(bg.data.sentHistory, undefined);
+  assert.ok(bg.data.freeeAuth);
 });

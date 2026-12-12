@@ -1,50 +1,80 @@
-importScripts('cloud.js');
-importScripts('local-files.js');
+// サービスワーカーが起動するたびにアクセス制限と移行を確認する。
+function initialize() {
+  vaultReady().catch(() => console.warn('クラウド設定を初期化できません。保存先の設定を確認してください。'));
+}
+chrome.runtime.onInstalled.addListener(initialize);
+chrome.runtime.onStartup.addListener(initialize);
+initialize();
 
-// ツールバーの拡張アイコンと、Amazon上のパネルから設定を開く。
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg.cmd !== 'open-options' || !sender.tab) return;
-  try { if (new URL(sender.url).origin !== 'https://www.amazon.co.jp') return; } catch { return; }
-  chrome.runtime.openOptionsPage().then(
-    () => sendResponse({ ok: true }),
-    e => sendResponse({ ok: false, error: String(e.message || e) }),
-  );
-  return true;
-});
 
-// 開いている注文履歴タブ自身をPDFにして保存する（別タブは開かない）。
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg.cmd !== 'pdf' || !sender.tab) return;
+function orderPage(sender) {
+  if (sender.tab?.id == null || sender.frameId !== 0) return false;
+  try {
+    const url = new URL(sender.url);
+    return url.origin === 'https://www.amazon.co.jp' &&
+      /^\/(?:your-orders\/orders|gp\/(?:your-account|css)\/order-history)(?:\/|$)/.test(url.pathname);
+  } catch { return false; }
+}
+
+async function fromOrders(msg, sender) {
+  if (msg.cmd === 'open-options') {
+    await chrome.runtime.openOptionsPage();
+    return { ok: true };
+  }
+  localPathParts(msg.filename);
+  if (msg.cmd === 'download') {
+    if (new URL(msg.url).origin !== 'https://www.amazon.co.jp') throw new Error('amazon.co.jp以外のURL');
+    return savePdf(msg);
+  }
   const target = { tabId: sender.tab.id };
-  (async () => {
-    await chrome.debugger.attach(target, '1.3');
-    let pdf;
-    try {
-      pdf = await chrome.debugger.sendCommand(target, 'Page.printToPDF', {
-        printBackground: true, preferCSSPageSize: true,
-      });
-    } finally {
-      await chrome.debugger.detach(target).catch(() => {});
-    }
-    return savePdf(msg, pdf.data);
-  })().then(sendResponse, e => sendResponse({ ok: false, error: String(e.message || e) }));
-  return true;
-});
+  await chrome.debugger.attach(target, '1.3');
+  let pdf;
+  try {
+    pdf = await chrome.debugger.sendCommand(target, 'Page.printToPDF', {
+      printBackground: true, preferCSSPageSize: true,
+    });
+  } finally {
+    await chrome.debugger.detach(target).catch(() => {});
+  }
+  return savePdf(msg, pdf.data);
+}
 
-// Amazonが発行した明細書／適格請求書のPDFをそのまま保存する（ブラウザのログイン状態で取得）。
+async function fromOptions(msg) {
+  switch (msg.cmd) {
+    case 'connection-status': return connectionStatus();
+    case 'save-settings': return lockBoth(() => saveSettings(msg.settings));
+    case 'connect-google': return driveQueue(() => connectCloud('google', msg));
+    case 'connect-freee': return freeeQueue(() => connectCloud('freee', msg));
+    case 'disconnect-google': return driveQueue(() => disconnectCloud('google'));
+    case 'disconnect-freee': return freeeQueue(() => disconnectCloud('freee'));
+    case 'clear-history':
+      return freeeQueue(async () => {
+        await vaultReady();
+        await chrome.storage.local.remove('sentHistory');
+      });
+    case 'reset-vault': return lockBoth(resetVault);
+    default: throw new Error('不明な操作です。');
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg.cmd !== 'download' || !sender.tab) return;
-  let ok = false;
-  try { ok = new URL(msg.url).origin === 'https://www.amazon.co.jp'; } catch {}
-  if (!ok) { sendResponse({ ok: false, error: 'amazon.co.jp以外のURL' }); return; }
-  savePdf(msg).then(sendResponse, e => sendResponse({ ok: false, error: String(e.message || e) }));
+  if (sender.id !== chrome.runtime.id || !msg) return;
+  let work;
+  if (sender.url?.split(/[?#]/)[0] === chrome.runtime.getURL('options.html') && sender.frameId === 0) {
+    work = fromOptions(msg).then(data => ({ ok: true, data }));
+  } else if (orderPage(sender) && ['open-options', 'pdf', 'download'].includes(msg.cmd)) {
+    work = fromOrders(msg, sender);
+  } else return;
+  work.then(sendResponse, error => sendResponse({ ok: false, error: String(error.message || error) }));
   return true;
 });
 
 // PDFの取得に成功したら、端末への書き込みに失敗しても有効なクラウドへ送る。
 async function savePdf(msg, printData) {
-  const { localEnabled, localDirectory } = await getSettings();
+  const settings = await getSettings();
+  const { localEnabled, localDirectory } = settings;
+  const plan = await cloudPlan(settings);
   const custom = localEnabled && localDirectory === 'selected';
   const meta = { noAmount: !!msg.noAmount };
   let blob;
@@ -68,7 +98,7 @@ async function savePdf(msg, printData) {
       localError = `端末: ${e.message || e}`;
     }
   }
-  const cloud = blob ? await sendToCloud(blob, msg.filename, meta) : await sendDownloadedToCloud(msg.url, msg.filename, meta);
+  const cloud = blob ? await sendToCloud(blob, msg.filename, meta, plan) : await sendDownloadedToCloud(msg.url, msg.filename, meta, plan);
   if (localError) cloud.errors.unshift(localError);
   return cloudResult(local, cloud);
 }
@@ -94,29 +124,13 @@ function waitForDownload(id) {
 }
 
 // 明細書／適格請求書を同じURLから取得して Drive・freee へ送る。
-async function sendDownloadedToCloud(url, filename, meta) {
-  const { driveEnabled, freeeEnabled } = await getSettings();
-  if (!driveEnabled && !freeeEnabled) return { saved: [], errors: [] };
+async function sendDownloadedToCloud(url, filename, meta, plan) {
+  if (plan.error) return { saved: [], errors: [plan.error] };
+  if (plan.google === undefined && plan.freee === undefined) return { saved: [], errors: [] };
   try {
     const blob = await pdfFrom(await fetch(url, { credentials: 'include' }));
-    return sendToCloud(blob, filename, meta);
+    return sendToCloud(blob, filename, meta, plan);
   } catch (e) {
     return { saved: [], errors: [`送信用の取得に失敗（${e.message || e}）`] };
   }
 }
-
-// 設定画面からの操作
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  const actions = {
-    'connect-google': async () => { await chrome.storage.local.remove('googleToken'); await googleToken(true); },
-    'connect-freee': () => connectFreee(),
-    'freee-companies': () => freeeCompanies(),
-    'connection-status': () => connectionStatus(),
-    'disconnect-google': () => disconnectCloud('google'),
-    'disconnect-freee': () => disconnectCloud('freee'),
-  };
-  const fn = actions[msg.cmd];
-  if (!fn || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('options.html')) return;
-  fn().then(data => sendResponse({ ok: true, data }), e => sendResponse({ ok: false, error: String(e.message || e) }));
-  return true;
-});
