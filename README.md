@@ -97,10 +97,10 @@ Chrome ウェブストアには出していません。
 - [電子帳簿等保存制度特設サイト（国税庁）](https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/tokusetsu/index.htm)
 - [電子帳簿保存法一問一答【電子取引関係】](https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/07denshi/02.htm)
 
-## AIエージェントでfreeeの取引に証憑を添付する（任意）
+## AIエージェントでfreeeの取引にPDFを添付する（任意）
 
 [amazon-freee-bookkeeping](.agents/skills/amazon-freee-bookkeeping/SKILL.md) は、Amazonの領収書や適格請求書をfreeeの既存取引と照合するスキルです。\
-添付前に、事業所・取引・証憑の対応を一覧で確認できます。
+どの取引にどのPDFを添付するか、事業所ごとに一覧で確認できます。
 
 保存済みのPDFから発行日や金額、登録番号を読み取り、[承認した項目だけをfreeeに入力](.agents/skills/amazon-freee-bookkeeping/references/invoice.md)できます。
 
