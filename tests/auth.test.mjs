@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { loadCloud, loadConnected, pdf, REDIRECT } from './load-cloud.mjs';
 
-const google = { clientId: 'client-id', consent: true };
+const google = { clientId: 'client-id' };
 const freee = { ...google, secret: 'client-secret' };
 const invoice = 'amazon_receipts_2026/20261203_Amazon_250-1234567-1234567_3980_適格請求書.pdf';
 const path = '123/' + invoice.split('/').pop();
@@ -37,7 +37,20 @@ test('Google：再起動後は操作時だけ非対話で同一アカウント�
   assert.equal(await next.cloud.googleToken(), 'google-access');
   assert.equal(next.flows[0].interactive, false);
   assert.equal(new URL(next.flows[0].url).searchParams.get('prompt'), 'none');
+  assert.equal(new URL(env.flows[0].url).searchParams.has('login_hint'), false);
+  assert.equal(new URL(next.flows[0].url).searchParams.get('login_hint'), 'test@example.com');
   assert.notEqual(new URL(next.flows[0].url).searchParams.get('state'), new URL(env.flows[0].url).searchParams.get('state'));
+});
+
+test('Google：期限切れ後の再認証でメールの代わりに表示名を送らない', async () => {
+  const env = loadCloud({ authFlow, routes: [
+    { ...about, body: { user: { permissionId: 'account1', displayName: '表示名' } } },
+  ] });
+  await env.cloud.connectCloud('google', google);
+  env.session.googleToken.expiresAt = Date.now() - 1;
+  assert.equal(await env.cloud.googleToken(), 'google-access');
+  assert.equal(env.flows.length, 2);
+  assert.equal(new URL(env.flows[1].url).searchParams.has('login_hint'), false);
 });
 
 test('Google：アカウント変更後は送信せず、明示的な再接続と送信先確認を必要とする', async () => {
@@ -144,13 +157,12 @@ for (const provider of ['google', 'freee']) {
       assert.deepEqual({ session, data }, before);
     });
   }
-  test(provider + '：state違い、別のリダイレクト先、未同意、権限なしを拒否', async () => {
+  test(provider + '：state違い、別のリダイレクト先、権限なしを拒否', async () => {
     for (const modify of [value => value.replace(/state=.+$/, 'state=wrong'), value => value.replace(REDIRECT, REDIRECT + 'other'),
       value => value.replace(REDIRECT, 'https://example.org/'), value => value + '&state=extra',
       value => value + '&error=access_denied', value => value + '&' + (provider === 'google' ? 'access_token' : 'code') + '=extra']) {
       const { cloud, calls, flows, data } = loadCloud({ authFlow: url => modify(authFlow(url)) });
       await assert.rejects(cloud.connectCloud(provider, freee), /応答が正しくありません/);
-      await assert.rejects(cloud.connectCloud(provider, { ...freee, consent: false }), /送信内容/);
       cloud.chrome.permissions.contains = async () => false;
       await assert.rejects(cloud.connectCloud(provider, freee), /許可/);
       assert.equal(flows.length, 1);

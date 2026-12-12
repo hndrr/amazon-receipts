@@ -129,12 +129,15 @@ async function oauthResponse(url, interactive, fragment) {
   return p;
 }
 
-async function googleGrant(clientId, interactive) {
+async function googleGrant(clientId, interactive, loginHint) {
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   url.search = new URLSearchParams({
     client_id: clientId, response_type: 'token', scope: DRIVE_SCOPE,
     prompt: interactive ? 'select_account' : 'none',
   });
+  // Googleに複数アカウントでログインしている場合も、認可済みのメールだけを候補にする。
+  // 表示名は送らず、認証後の送信先は従来どおりDriveのpermissionIdで確認する。
+  if (!interactive && /^[^\s@]+@[^\s@]+$/.test(loginHint)) url.searchParams.set('login_hint', loginHint);
   const params = await oauthResponse(url, interactive, true);
   const reply = Object.fromEntries(params);
   if (!reply.access_token || !Number.isFinite(Number(reply.expires_in)) || !(Number(reply.expires_in) > 0) ||
@@ -153,7 +156,7 @@ async function googleToken() {
   if (usable(current)) return current.accessToken;
   // 無人で別アカウントに切り替えない。保存操作から対話認証は開かない。
   try {
-    const grant = await googleGrant(auth.clientId, false);
+    const grant = await googleGrant(auth.clientId, false, auth.account);
     if (grant.accountId !== auth.accountId) throw new ReauthorizationRequired('Googleアカウントが変わりました。' + reauth);
     return await cacheToken('google', auth, grant.reply);
   } catch (e) {
@@ -203,7 +206,6 @@ async function connectFreee(auth) {
 }
 
 async function connectCloud(provider, input) {
-  if (input.consent !== true) throw new Error('送信内容をご確認ください。');
   await requirePermission(provider);
   const name = provider + 'Auth';
   const old = (await readVault())[name];
@@ -282,7 +284,7 @@ async function disconnectCloud(provider) {
     if (provider === 'google' && auth?.accountId) {
       let token = t?.accessToken;
       if (!token || t.expiresAt <= Date.now()) {
-        const grant = await googleGrant(auth.clientId, false);
+        const grant = await googleGrant(auth.clientId, false, auth.account);
         if (grant.accountId !== auth.accountId) throw new Error(reauth);
         token = grant.reply.access_token;
       }

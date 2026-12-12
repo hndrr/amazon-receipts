@@ -28,7 +28,7 @@ function renderConnections() {
     const info = connections?.[provider];
     const state = info?.state || 'unavailable';
     const badge = $(provider + 'Status');
-    badge.textContent = { connected: '接続済み', silent: '保存時に接続', 'needs-auth': '再接続が必要',
+    badge.textContent = { connected: '連携済み', silent: '連携済み', 'needs-auth': '再接続が必要',
       disconnected: '未接続', unavailable: '利用不可' }[state];
     badge.dataset.state = state;
     $(provider + 'Destination').textContent = info?.destination || '';
@@ -39,9 +39,11 @@ function renderConnections() {
     const disconnect = $('disconnect' + suffix);
     disconnect.hidden = !info || state === 'disconnected';
     disconnect.disabled = busy;
+    const connected = state === 'connected' || state === 'silent';
+    $(provider + 'SaveOptions').hidden = !connected;
     const enabled = destination(provider);
-    enabled.disabled = busy || !['connected', 'silent'].includes(state);
-    if (!['connected', 'silent'].includes(state)) enabled.checked = false;
+    enabled.disabled = busy || !connected;
+    if (!connected) enabled.checked = false;
   }
   $('save').disabled = busy;
   $('clearHistory').disabled = busy || !connections?.hasHistory;
@@ -107,27 +109,23 @@ async function save() {
 }
 
 async function renderLocalFolder() {
-  const custom = $('localDirectory').value === 'selected';
+  const directory = $('localDirectory');
   const folder = selectedFolder;
-  const badge = $('localFolderStatus');
-  const allow = $('allowLocalFolder');
-  $('localFolderName').textContent = custom ? folder?.name || '未選択' : 'Chromeのダウンロード先';
-  $('resetLocalFolder').hidden = !custom;
+  const custom = directory.value === 'selected';
+  const enabled = $('localEnabled').checked;
   const supported = typeof window.showDirectoryPicker === 'function';
+  directory.disabled = !enabled;
+  $('localFolderName').hidden = !custom;
+  $('localFolderName').textContent = folder?.name || '未選択';
   $('chooseLocalFolder').disabled = !supported;
-  $('localFolderNote').textContent = !supported
-    ? 'このChromeではフォルダ選択が使えません。標準の保存先を選んでください。' : '';
-  badge.hidden = !custom;
-  if (!custom) {
-    allow.hidden = true;
-    return;
-  }
+  $('allowLocalFolder').hidden = true;
+  const note = $('localFolderNote');
+  note.textContent = enabled && !supported ? 'フォルダを選べないため、Chromeのダウンロード先を使ってください。' : '';
+  if (!enabled || !custom) return;
   const permission = await localFolderPermission(folder);
-  if (folder !== selectedFolder) return;
-  badge.dataset.state = permission === 'granted' ? 'connected' : 'needs-auth';
-  badge.textContent = { granted: '書き込み許可済み', prompt: '許可が必要', denied: 'アクセス不可' }[permission];
-  allow.hidden = permission !== 'prompt';
-  if (permission === 'denied' && supported) $('localFolderNote').textContent = '「変更」から親フォルダを選び直してください。';
+  if (folder !== selectedFolder || directory.disabled || directory.value !== 'selected') return;
+  $('allowLocalFolder').hidden = permission !== 'prompt';
+  if (permission === 'denied' && supported) note.textContent = '保存先のフォルダを選び直してください。';
 }
 
 async function ensureLocalPermission() {
@@ -135,7 +133,7 @@ async function ensureLocalPermission() {
   try {
     let permission = await localFolderPermission(folder);
     if (permission === 'prompt') permission = await folder.requestPermission({ mode: 'readwrite' });
-    if (permission === 'denied') throw new Error('「変更」から親フォルダを選び直してください。');
+    if (permission === 'denied') throw new Error('保存先のフォルダを選び直してください。');
     if (permission !== 'granted') throw new Error('親フォルダへの書き込みを許可してください。');
     if (folder !== selectedFolder) throw new Error('親フォルダが変更されました。設定を確認してください。');
   } finally {
@@ -143,31 +141,43 @@ async function ensureLocalPermission() {
   }
 }
 
+$('localEnabled').onchange = renderLocalFolder;
 $('allowLocalFolder').onclick = async () => {
   try { await ensureLocalPermission(); msg('親フォルダに書き込めるようになりました。'); }
   catch (e) { msg(e.message, true); }
 };
-$('chooseLocalFolder').onclick = async () => {
-  try {
-    selectedFolder = await window.showDirectoryPicker({ id: 'amazon-receipts-parent', mode: 'readwrite', startIn: selectedFolder || 'documents' });
-    $('localDirectory').value = 'selected';
-    await renderLocalFolder();
-    msg('親フォルダを選びました。「設定を保存」で反映します。');
-  } catch (e) { if (e.name !== 'AbortError') msg('フォルダを選べませんでした。' + e.message, true); }
+// 閉じた一覧で矢印キーを押すと即座に change が発生する環境でも、まず候補を開く。
+$('localDirectory').onkeydown = event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) return;
+  const directory = event.currentTarget;
+  if (directory.matches(':open')) return;
+  event.preventDefault();
+  directory.showPicker();
 };
-$('resetLocalFolder').onclick = () => {
-  $('localDirectory').value = 'downloads';
-  selectedFolder = undefined;
-  renderLocalFolder();
-  msg('標準の保存先を選びました。「設定を保存」で反映します。');
+$('localDirectory').onchange = async () => {
+  const directory = $('localDirectory');
+  if (directory.value === 'choose') {
+    // 選択をキャンセルしても元の保存先を維持する。
+    directory.value = $('localFolderName').hidden ? 'downloads' : 'selected';
+    try {
+      selectedFolder = await window.showDirectoryPicker({
+        id: 'amazon-receipts-parent', mode: 'readwrite', startIn: selectedFolder || 'documents',
+      });
+      directory.value = 'selected';
+    } catch (e) {
+      if (e.name !== 'AbortError') msg('フォルダを選べませんでした。' + e.message, true);
+      return;
+    }
+  } else if (directory.value === 'downloads') {
+    selectedFolder = undefined;
+  }
+  await renderLocalFolder();
+  msg('「設定を保存」で反映します。');
 };
 
 async function connect(provider) {
   if (busy || !connections) return;
-  if (!$(provider + 'Consent').checked) {
-    displayNote(provider, '送信内容を確認して同意欄にチェックを入れてください。', true);
-    return;
-  }
   const clientId = $(provider + 'ClientId').value.trim();
   const secret = provider === 'freee' ? $('freeeClientSecret').value.trim() : undefined;
   if (!connections[provider].configured && (!clientId || (provider === 'freee' && !secret))) {
@@ -181,10 +191,9 @@ async function connect(provider) {
   try {
     // ユーザー操作から直接、選択したサービスのホストだけを要求する。
     if (!await chrome.permissions.request(CLOUD_HOSTS[provider])) throw new Error('通信の許可が必要です。接続していません。');
-    await call('connect-' + provider, { clientId, secret, consent: true });
+    await call('connect-' + provider, { clientId, secret });
     manualRevoke.delete(provider);
     $(provider + 'ClientId').value = '';
-    $(provider + 'Consent').checked = false;
     await refreshConnections();
     displayNote(provider, '送信先を確認し、保存をオンにして「設定を保存」を押してください。');
   } catch (e) { displayNote(provider, e.message, true); }
@@ -208,7 +217,6 @@ async function disconnect(provider) {
     if (!revoked) manualRevoke.add(provider);
     $(provider + 'ClientId').value = '';
     if (provider === 'freee') $('freeeClientSecret').value = '';
-    $(provider + 'Consent').checked = false;
     await refreshConnections();
     displayNote(provider, revoked ? '端末の接続情報を削除し、トークンを無効にしました。'
       : '端末の接続情報を削除しました。トークンの失効を確認できません。下のリンクから連携を解除してください。', !revoked);
@@ -246,13 +254,18 @@ $('disconnectFreee').onclick = () => disconnect('freee');
 window.addEventListener('focus', async () => {
   await renderLocalFolder();
   if (busy || !connections) return;
-  // 接続設定の入力途中でも、送信履歴のボタンだけ最新にする。
+  // 別タブで再認証が必要になった場合も、編集中の入力や保存先を上書きしない。
   const current = connections;
   try {
-    const { hasHistory } = await call('connection-status');
-    if (current !== connections) return;
-    current.hasHistory = hasHistory;
-    $('clearHistory').disabled = busy || !hasHistory;
+    const next = await call('connection-status');
+    if (busy || current !== connections) return;
+    for (const provider of Object.keys(names)) {
+      const info = next[provider];
+      if (info.binding !== current[provider].binding) destination(provider).checked = false;
+      if (info.state !== current[provider].state) displayNote(provider, '');
+    }
+    connections = next;
+    renderConnections();
   } catch (e) { msg(e.message, true); }
 });
 load().catch(e => msg(e.message, true));
