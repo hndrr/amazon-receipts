@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 
-const FILES = ['manifest.json', 'background.js', 'cloud.js', 'content.js', 'content.css', 'options.html', 'options.js', 'LICENSE'];
+const FILES = ['manifest.json', 'background.js', 'cloud.js', 'local-files.js', 'content.js', 'ui.css', 'content.css', 'options.html', 'options.css', 'options.js', 'LICENSE'];
 
 const manifest = JSON.parse(await readFile('manifest.json', 'utf8'));
 const version = manifest.version;

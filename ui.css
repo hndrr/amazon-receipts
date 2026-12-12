@@ -1,0 +1,36 @@
+/* 拡張機能のパネルと設定画面で共通のデザイントークン。Amazon本体には適用しない。 */
+:where(#arx-panel, #arx-view, .arx-settings) {
+  --arx-font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Helvetica Neue", sans-serif;
+  --arx-surface: #fff;
+  --arx-text: #0f1111;
+  --arx-heading: #232f3e;
+  --arx-muted: #565959;
+  --arx-border: #d5d9d9;
+  --arx-divider: #e7e9ec;
+  --arx-control-border: #888c8c;
+  --arx-primary: #ffd814;
+  --arx-primary-hover: #f7ca00;
+  --arx-primary-border: #f0c400;
+  --arx-secondary: #eaeded;
+  --arx-secondary-hover: #dfe3e3;
+  --arx-accent: #ff9900;
+  --arx-focus: #c45500;
+  --arx-link: #007185;
+  --arx-radius: 6px;
+  --arx-button-font-size: 14px;
+  --arx-button-padding: 5px 12px;
+}
+:where(#arx-panel, #arx-view, .arx-settings) button {
+  padding: var(--arx-button-padding);
+  border: 1px solid var(--arx-border);
+  border-radius: var(--arx-radius);
+  background: var(--arx-secondary);
+  color: var(--arx-text);
+  cursor: pointer;
+  font: 500 var(--arx-button-font-size)/1.5 var(--arx-font-family);
+}
+:where(#arx-panel, #arx-view, .arx-settings) button:hover { background: var(--arx-secondary-hover); }
+:where(#arx-panel, #arx-view, .arx-settings) button.arx-primary { background: var(--arx-primary); border-color: var(--arx-primary-border); }
+:where(#arx-panel, #arx-view, .arx-settings) button.arx-primary:hover { background: var(--arx-primary-hover); }
+:where(#arx-panel, #arx-view, .arx-settings) button:disabled { opacity: .5; cursor: default; }
+:where(#arx-panel, #arx-view, .arx-settings) :focus-visible { outline: 2px solid var(--arx-focus); outline-offset: 3px; }

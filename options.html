@@ -2,42 +2,87 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>Amazon領収書ツール 設定</title>
-<style>
-  body { font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; margin: 16px; min-width: 520px; color: #222; }
-  h2 { font-size: 15px; margin: 20px 0 8px; border-bottom: 1px solid #ddd; padding-bottom: 4px; }
-  label { display: block; margin: 8px 0; }
-  input[type=text], input[type=password], select { width: 100%; box-sizing: border-box; padding: 4px 6px; }
-  code { background: #f3f3f3; padding: 1px 4px; user-select: all; }
-  .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
-  .note { color: #666; font-size: 12px; }
-  #msg { white-space: pre-wrap; margin-top: 12px; }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>保存先の設定 — Amazon領収書ツール</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="options.css">
 </head>
-<body>
-  <p>リダイレクトURL（Google と freee のアプリ設定に登録）:<br><code id="redirect"></code></p>
-
-  <h2>保存先</h2>
-  <label><input type="checkbox" id="localEnabled"> ダウンロードフォルダに保存する</label>
-  <p class="note">外すと、下で選んだ Google Drive・freee にだけ入れます。どちらにも入らなかったときは失敗として表示します。</p>
-
-  <h2>Google Drive</h2>
-  <label><input type="checkbox" id="driveEnabled"> 保存したPDFを Google Drive にも送る</label>
-  <label>OAuth クライアントID<input type="text" id="googleClientId" placeholder="xxxx.apps.googleusercontent.com"></label>
-  <label>保存先フォルダ名（マイドライブ直下）<input type="text" id="driveRoot"></label>
-  <p class="note">「フォルダ名/年/月」に保存します。この拡張が作ったフォルダとファイルにしか触れない権限（drive.file）を使うので、自分で作った既存のフォルダには入れられません。</p>
-  <div class="row"><button id="connectGoogle">Google に接続</button></div>
-
-  <h2>freee ファイルボックス</h2>
-  <label><input type="checkbox" id="freeeEnabled"> 保存したPDFを freee のファイルボックスにも送る</label>
-  <label>Client ID<input type="text" id="freeeClientId"></label>
-  <label>Client Secret<input type="password" id="freeeClientSecret" autocomplete="off"></label>
-  <div class="row"><button id="connectFreee">freee に接続</button></div>
-  <label>事業所<select id="freeeCompanyId"><option value="">（接続後に選択）</option></select></label>
-  <p class="note">同じファイルを二度送らないよう、送ったファイル名を記録しています。</p>
-
-  <div class="row"><button id="save">保存</button><button id="disconnect">接続を解除</button></div>
-  <div id="msg"></div>
-  <script src="options.js"></script>
+<body class="arx-settings">
+<main>
+  <header class="page-header">
+    <h1>Amazon領収書ツール</h1>
+    <p class="page-title">保存先の設定</p>
+    <p class="lead">PDFを保存する場所を選んでください。複数の保存先を使えます。</p>
+  </header>
+  <form id="settingsForm">
+    <section aria-labelledby="localHeading">
+      <h2 id="localHeading">端末への保存</h2>
+      <label class="destination"><input type="checkbox" id="localEnabled"> PDFを端末に保存する</label>
+      <input type="hidden" id="localDirectory" value="downloads">
+      <div class="local-parent">
+        <span>親フォルダ: <strong id="localFolderName">Chromeのダウンロード先</strong></span>
+        <span id="localFolderStatus" class="connection-status" role="status" hidden></span>
+        <button type="button" id="allowLocalFolder" class="arx-primary" hidden>アクセスを許可</button>
+        <button type="button" id="chooseLocalFolder">変更</button>
+        <button type="button" id="resetLocalFolder" hidden>標準に戻す</button>
+      </div>
+      <p class="note">この親フォルダの中の <code class="inline">amazon_receipts_年</code> に保存します。「書類」内などのフォルダを選べます。</p>
+      <p id="localFolderNote" class="note"></p>
+    </section>
+    <section aria-labelledby="googleHeading">
+      <div class="section-heading">
+        <h2 id="googleHeading">Google Drive</h2>
+        <span id="googleStatus" class="connection-status" role="status">確認中</span>
+      </div>
+      <label class="destination"><input type="checkbox" id="driveEnabled"> Google Driveに保存する</label>
+      <label class="field">保存先フォルダ名<input type="text" id="driveRoot"></label>
+      <p class="note">マイドライブの「フォルダ名 / 年 / 月」に保存します。</p>
+      <details id="googleCredentials" class="credentials">
+        <summary>Google Driveの接続設定</summary>
+        <p class="note"><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Google CloudでOAuthクライアントを作成</a>し、次のリダイレクトURLを登録してください。</p>
+        <code data-redirect></code>
+        <label class="field">OAuth クライアントID
+          <input type="text" id="googleClientId" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off">
+        </label>
+        <p class="note">この拡張機能が作ったフォルダとファイルを扱う権限（drive.file）で接続します。</p>
+      </details>
+      <div class="connection-actions">
+        <button type="button" id="connectGoogle" class="arx-primary">Google に接続</button>
+        <button type="button" id="disconnectGoogle" hidden>接続を解除</button>
+      </div>
+      <p id="googleConnectionNote" class="note"></p>
+    </section>
+    <section aria-labelledby="freeeHeading">
+      <div class="section-heading">
+        <h2 id="freeeHeading">freee ファイルボックス</h2>
+        <span id="freeeStatus" class="connection-status" role="status">確認中</span>
+      </div>
+      <label class="destination"><input type="checkbox" id="freeeEnabled"> freeeのファイルボックスに保存する</label>
+      <label class="field">保存する事業所
+        <select id="freeeCompanyId"><option value="">接続して事業所を選択</option></select>
+      </label>
+      <details id="freeeCredentials" class="credentials">
+        <summary>freeeの接続設定</summary>
+        <p class="note"><a href="https://app.secure.freee.co.jp/developers/applications" target="_blank" rel="noopener noreferrer">freeeで接続用アプリを作成</a>し、次のコールバックURLを登録してください。</p>
+        <code data-redirect></code>
+        <label class="field">Client ID<input type="text" id="freeeClientId" autocomplete="off"></label>
+        <label class="field">Client Secret<input type="password" id="freeeClientSecret" autocomplete="off"></label>
+      </details>
+      <div class="connection-actions">
+        <button type="button" id="connectFreee" class="arx-primary">freee に接続</button>
+        <button type="button" id="disconnectFreee" hidden>接続を解除</button>
+      </div>
+      <p id="freeeConnectionNote" class="note"></p>
+      <p class="note">送信済みのファイル名を記録して、重複送信を防ぎます。</p>
+    </section>
+    <footer class="save-settings">
+      <button type="submit" id="save" class="arx-primary">設定を保存</button>
+      <p class="note">保存先のオン・オフ、フォルダ名、事業所など、この画面の設定を反映します。</p>
+      <p id="msg" role="status" aria-live="polite"></p>
+    </footer>
+  </form>
+</main>
+<script src="local-files.js"></script>
+<script src="options.js"></script>
 </body>
 </html>

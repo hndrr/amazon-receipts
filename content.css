@@ -1,25 +1,22 @@
-#arx-panel{position:fixed;right:16px;bottom:16px;z-index:2147483000;width:360px;max-height:80vh;display:flex;flex-direction:column;background:#fff;border:1px solid #ccc;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.2);font:13px/1.5 sans-serif;color:#111}
+#arx-panel{position:fixed;right:16px;bottom:16px;z-index:2147483000;width:360px;max-height:80vh;display:flex;flex-direction:column;background:var(--arx-surface);border:1px solid var(--arx-border);border-radius:var(--arx-radius);box-shadow:0 4px 16px rgba(0,0,0,.15);font:14px/1.5 var(--arx-font-family);color:var(--arx-text)}
 #arx-panel.arx-min{width:auto;max-height:none}
 #arx-panel.arx-min .arx-body{display:none}
-#arx-panel header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid #eee;font-weight:bold;cursor:pointer}
+#arx-panel header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:2px solid var(--arx-accent);color:var(--arx-heading);font-weight:bold;cursor:pointer}
 #arx-panel header span{flex:1}
 #arx-panel .arx-body{padding:8px 12px;overflow:auto;display:flex;flex-direction:column;gap:8px}
 #arx-panel .arx-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-#arx-panel select,#arx-panel input[type=text]{padding:2px 4px;border:1px solid #bbb;border-radius:4px}
+#arx-panel select,#arx-panel input[type=text]{padding:2px 4px;border:1px solid var(--arx-control-border);border-radius:var(--arx-radius);font:inherit;color:var(--arx-text);background:var(--arx-surface)}
 #arx-panel input[type=text]{flex:1;min-width:120px}
-#arx-panel button{padding:4px 10px;border:1px solid #999;border-radius:4px;background:#f7f7f7;cursor:pointer}
-#arx-panel button.arx-primary{background:#ffd814;border-color:#fcd200}
-#arx-panel button:disabled{opacity:.5;cursor:default}
-#arx-status{color:#555;font-size:12px;white-space:pre-wrap}
-#arx-progress{height:4px;background:#eee;border-radius:2px;overflow:hidden}
-#arx-progress div{height:100%;width:0;background:#f90;transition:width .2s}
-#arx-list{border:1px solid #eee;border-radius:4px;max-height:36vh;overflow:auto}
+#arx-status{color:var(--arx-muted);font-size:12px;white-space:pre-wrap}
+#arx-progress{height:4px;background:var(--arx-divider);border-radius:2px;overflow:hidden}
+#arx-progress div{height:100%;width:0;background:var(--arx-accent);transition:width .2s}
+#arx-list{border:1px solid var(--arx-divider);border-radius:4px;max-height:36vh;overflow:auto}
 #arx-list label{display:flex;gap:6px;padding:4px 6px;border-bottom:1px solid #f2f2f2;cursor:pointer}
 #arx-list label:hover{background:#fafafa}
 #arx-list .arx-meta{flex:1;min-width:0}
-#arx-list .arx-title{color:#555;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#arx-list .arx-title{color:var(--arx-muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #arx-list .arx-ng{color:#c00}
-#arx-view{position:fixed;inset:0;z-index:2147482000;background:#fff;overflow:auto;padding:24px}
+#arx-view{position:fixed;inset:0;z-index:2147482000;background:var(--arx-surface);overflow:auto;padding:24px}
 #arx-view .arx-receipt{margin:0 0 32px;padding-bottom:24px;border-bottom:2px dashed #ccc}
 #arx-view .arx-receipt > .arx-label{font:bold 14px sans-serif;color:#888;margin:0 0 8px}
 #arx-view .arx-close{position:sticky;top:0;float:right;z-index:1}

@@ -26,6 +26,9 @@ export function loadCloud({ settings = {}, store = {}, routes = [], authFlow } =
           return Object.fromEntries(list.filter(k => k in data).map(k => [k, structuredClone(data[k])]));
         },
         async set(obj) { Object.assign(data, structuredClone(obj)); },
+        async remove(keys) {
+          for (const key of Array.isArray(keys) ? keys : [keys]) delete data[key];
+        },
       },
     },
     identity: {

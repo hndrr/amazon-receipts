@@ -17,9 +17,9 @@
     return el;
   };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  // 保存先の表示。ダウンロードは「ダウンロードフォルダのamazon_receipts_年」
+  // 親フォルダは設定で変更できる。年ごとのサブフォルダは共通。
   const where = dest => dest.size
-    ? `（${[...dest].map(d => (d === 'ダウンロード' ? 'ダウンロードフォルダのamazon_receipts_年' : d)).join('、')}）`
+    ? `（${[...dest].map(d => (d === 'ダウンロード' ? 'Chromeのダウンロード先 / amazon_receipts_年' : d === '選択したフォルダ' ? '選択した親フォルダ / amazon_receipts_年' : d)).join('、')}）`
     : '';
   const yen = s => { const m = String(s || '').match(/[￥¥]\s*([\d,]+)/); return m ? +m[1].replace(/,/g, '') : null; };
   const ORDER_ID = /\b(?:\d{3}|D01)-\d{7}-\d{7}\b/g;
@@ -234,7 +234,7 @@
       status.textContent = `明細書／適格請求書を${files}件保存しました${where(dest)}`
         + (none.length ? `\n見つからなかった注文：${none.length}件（${none.slice(0, 5).join(', ')}${none.length > 5 ? ' ほか' : ''}）` : '')
         + (failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : '')
-        + (warns.length ? `\n送れなかったもの：${warns.join(', ')}` : '');
+        + (warns.length ? `\n一部の保存先で失敗：${warns.join(', ')}` : '');
     } catch (e) {
       status.textContent = `中断：${e.message}`;
     } finally {
@@ -270,9 +270,19 @@
   const btnShow = h('button', { class: 'arx-primary', onclick: showReceipts, disabled: true }, '領収書を表示');
   const btnInv = h('button', { onclick: () => saveInvoices(), disabled: true }, '適格請求書PDF');
   const btnCsv = h('button', { onclick: csv, disabled: true }, 'CSV');
+  const btnSettings = h('button', {
+    type: 'button',
+    onclick: async e => {
+      e.stopPropagation();
+      try {
+        const res = await chrome.runtime.sendMessage({ cmd: 'open-options' });
+        if (!res?.ok) throw new Error(res?.error || '設定を開けませんでした');
+      } catch (e) { status.textContent = e.message; }
+    },
+  }, '保存先の設定');
 
   const panel = h('div', { id: 'arx-panel' },
-    h('header', { onclick: e => e.target.tagName !== 'BUTTON' && panel.classList.toggle('arx-min') }, h('span', {}, 'Amazon領収書ツール')),
+    h('header', { onclick: e => !e.target.closest('button') && panel.classList.toggle('arx-min') }, h('span', {}, 'Amazon領収書ツール'), btnSettings),
     h('div', { class: 'arx-body' },
       h('div', { class: 'arx-row' }, periodSel, btnLoad, btnStop),
       h('div', { id: 'arx-progress' }, bar),
@@ -407,7 +417,7 @@
     }
     boxes.forEach(b => b.classList.remove('arx-skip'));
     document.body.classList.remove('arx-printing');
-    status.textContent = `PDFを${ok}件保存しました${where(dest)}${failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : ''}${warns.length ? `\n送れなかったもの：${warns.join(', ')}` : ''}`;
+    status.textContent = `PDFを${ok}件保存しました${where(dest)}${failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : ''}${warns.length ? `\n一部の保存先で失敗：${warns.join(', ')}` : ''}`;
     btn.disabled = false;
   }
 
