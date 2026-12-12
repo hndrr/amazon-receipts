@@ -112,6 +112,22 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 - [電子帳簿等保存制度特設サイト（国税庁）](https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/tokusetsu/index.htm)
 - [電子帳簿保存法一問一答【電子取引関係】](https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/07denshi/02.htm)
 
+## AIエージェントでfreeeの取引に証憑を添付する（任意）
+
+[amazon-freee-bookkeeping](.agents/skills/amazon-freee-bookkeeping/SKILL.md) は、Amazonの領収書や適格請求書をfreeeの既存取引と照合するスキルです。添付前に、事業所・取引・証憑の対応を一覧で確認できます。
+
+Node.js 22.20 以降を用意し、このリポジトリを読み取れる環境で次のコマンドを実行します。表示された一覧から、スキルを使うエージェントを選んでください。
+
+```sh
+npx skills add hndrr/amazon-receipts --skill amazon-freee-bookkeeping -g
+```
+
+`-g` を付けると、複数のプロジェクトで使えます。現在のプロジェクトだけで使う場合は `-g` を外してください。
+
+Amazonの注文履歴とfreeeの対象事業所にアクセスできるエージェントに、次のように依頼します。
+
+> amazon-freee-bookkeeping を使って、今年のAmazonの領収書と適格請求書をfreeeに保存してください。既存取引と照合し、添付する前に候補を見せてください。
+
 ## 注意
 
 - amazon.co.jp 専用です。ほかの国の Amazon では動きません。
