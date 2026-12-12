@@ -66,7 +66,7 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 1. [Google Cloud コンソール](https://console.cloud.google.com/)で、専用のプロジェクトを作成します。プロジェクト名の例は `Amazon Receipts` です。
 2. 作成したプロジェクトを選択し、Google Drive API を有効にします。
 3. Google Auth Platform でアプリ名、サポート用メールアドレス、対象ユーザー、連絡先を設定します。
-4. OAuth クライアントを「ウェブ アプリケーション」で作成し、承認済みのリダイレクト URI に上記URLを登録します。
+4. OAuth クライアントを「ウェブ アプリケーション」で作成し、承認済みのリダイレクト URI に[拡張機能のリダイレクトURL](#接続用アプリに登録するurl)を登録します。
 5. 「Google Driveの接続設定」を開いてクライアントIDを入力し、Google Drive への保存をオンにして「Google に接続」を押します。
 
 専用プロジェクトを選んだ直後の Google Auth Platform です。「開始」から基本情報を設定します。
@@ -92,7 +92,7 @@ Googleの認可画面でアカウントを選び、アクセスを許可しま�
 
 1. [freee の開発者向けアプリ一覧](https://app.secure.freee.co.jp/developers/applications)を開き、使用する事業所を選択します。
 2. 新規アプリを追加し、自分の事業所で使う「プライベートアプリ」を選びます。アプリ名と概要を入力し、[デベロッパー規約](https://app.secure.freee.co.jp/terms-developers.html)・[API利用規約](https://app.secure.freee.co.jp/terms-freee-api.html)を確認して作成します。
-3. コールバックURLに上記URLを登録します。
+3. コールバックURLに[拡張機能のリダイレクトURL](#接続用アプリに登録するurl)を登録します。
 4. 「権限設定」で `[会計] 事業所` の参照と、`[会計] ファイルボックス` の参照・更新を選び、下書き保存します。
 5. 「freeeの接続設定」を開き、発行された Client ID と Client Secret を入力します。
 6. freee への送信をオンにして「freee に接続」を押し、認可画面に表示された権限を確認して許可します。
@@ -131,13 +131,22 @@ Google Drive・freeeを保存先に追加した後も、PDFの保存操作は「
 - **Google Drive**: `Amazon領収書/年/月/` を開きます。フォルダ名を変更した場合は、設定した名前のフォルダを開きます。
 - **freee**: [ファイルボックス](https://secure.freee.co.jp/receipts)を開きます。
 
+同じPDFを再度保存するとき、Google Driveでは保存先に同名のファイルがあれば送信をスキップします。\
+freeeでは、拡張機能が事業所ごとに記録した送信済みのファイル名で重複を判定します。
+
 Google DriveでPDFを開いた画面の例です。ブラウザ上部を除き、本文の氏名・住所・各番号にモザイクをかけています。
 
 ![Google Drive で開いた適格請求書の本文](cloud-setup/15-drive-pdf-opened.png)
 
-freeeのファイル詳細では、PDF本文とページ数、発行元、金額などを確認します。発行日はfreeeの解析結果として表示される場合があります。アップロードした人の表示名はマスキングしています。
+freeeのファイル詳細では、PDF本文とページ数、発行元、金額などを確認します。\
+アップロードした人の表示名はマスキングしています。
 
 ![freee に保存されたPDFの詳細情報](cloud-setup/17-freee-file-opened.png)
+
+拡張機能は取引先（Amazon）、書類の種類、日付、金額をPDFと一緒に送信します。
+
+- 請求書の発行日は注文日と異なる場合があるため、送信を省きます。freeeがPDFから読み取った日付が表示されることがあります。
+- 1件の注文に複数の請求書がある場合は、各請求書に注文総額が入るのを防ぐため、金額の送信を省きます。
 
 freee画面の「電子保存項目未入力」は、PDFのアップロードと別に項目の確認・確定が必要な状態です。PDFのアップロードだけでは電子保存項目の確定や取引登録は完了しません。
 
