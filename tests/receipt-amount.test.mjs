@@ -118,6 +118,21 @@ test('印刷用の領収書では見出しと注文番号を照合し、「ご�
   }
 });
 
+for (const [display, expected] of [
+  ['￥1,234（税込）', 1234],
+  ['¥700(税込)', 700],
+  ['￥0（税込み）', 0],
+]) {
+  test(`金額に税込表記が続く場合もファイル名・CSV・freeeに請求額を使う：${display}`, async () => {
+    const summary = `注文合計：￥2,000\nご請求額：\n${display}\nお届け済み`;
+    const [saved] = await saveOrder(summary);
+    assert.equal(saved.filename, `amazon_receipts_2025/20250314_Amazon_${id}_${expected}.pdf`);
+    assert.deepEqual(saved.fields, { document_type: 'receipt', receipt_metadatum_amount: String(expected) });
+    const csv = await saveOrder(summary, { exportCsv: 'afterPreview' });
+    assert.ok(csv.includes(`"デジタル以外","9999","${expected}"`));
+  });
+}
+
 for (const [label, summary, amount, charge] of [
   ['ポイント利用', '注文合計： ￥1,000 ポイント利用： -￥300 ご請求額： ￥700', 700, 700],
   ['全額ギフト券', 'この注文の合計 ¥2,500 ギフト券 -¥2,500 ご請求額: ¥0', 0, 0],
@@ -136,6 +151,7 @@ for (const [label, summary, amount, charge] of [
 
 for (const [label, summary, expected] of [
   ['同額の繰り返し', 'ご請求額 ￥700 ご請求額 ￥700', 700],
+  ['税込表記の繰り返し', 'ご請求額 ￥700（税込） ご請求額 ￥700（税込）', 700],
   ['異なる金額の併記', 'ご請求額 ￥700 ご請求額 ￥300', 700],
   ['直前に空白なし', '注文概要：ご請求額：￥700', 700],
   ['前の金額に連続', 'ポイント利用 -￥300ご請求額 ￥700', 700],
@@ -153,7 +169,8 @@ for (const [label, summary, expected] of [
 }
 
 test('ご請求額の形式が不明なときは領収書の種類だけを送る', async () => {
-  for (const value of ['￥12,34', '¥45.67', '-￥100', '￥1000000000000', 'USD 10']) {
+  for (const value of ['￥12,34', '¥45.67', '-￥100', '￥1000000000000', 'USD 10',
+    '￥12,34（税込）', '¥45.67(税込)', '￥500（税抜）', '￥500（税込', '￥500(参考)']) {
     const [saved] = await saveOrder('ご請求額：' + value);
     assert.deepEqual(saved.fields, { document_type: 'receipt' }, value);
   }

@@ -400,7 +400,8 @@
   }
 
   function chargeAfterLabel(value) {
-    const price = value.match(/^\s*[:：]?\s*[￥¥]\s*(0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?=\s|円|$)/);
+    // 金額に括弧が直結する場合は、税込の注記だけを認める。
+    const price = value.match(/^\s*[:：]?\s*[￥¥]\s*(0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?=\s|円|（税込み?）|\(税込み?\)|$)/);
     return price ? Number(price[1].replace(/,/g, '')) : null;
   }
 
