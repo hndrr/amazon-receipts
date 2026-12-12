@@ -75,7 +75,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 async function savePdf(msg, settings, plan, printData) {
   const { localEnabled, localDirectory } = settings;
   const custom = localEnabled && localDirectory === 'selected';
-  const meta = { noAmount: !!msg.noAmount };
   let blob;
   if (msg.cmd === 'pdf') blob = b64ToBlob(printData);
   else if (custom) blob = await pdfFrom(await fetch(msg.url, { credentials: 'include' }));
@@ -97,7 +96,9 @@ async function savePdf(msg, settings, plan, printData) {
       localError = `端末: ${e.message || e}`;
     }
   }
-  const cloud = blob ? await sendToCloud(blob, msg.filename, meta, plan) : await sendDownloadedToCloud(msg.url, msg.filename, meta, plan);
+  const cloud = blob
+    ? await sendToCloud(blob, msg.filename, plan, msg.cmd === 'pdf' ? msg.metadata : undefined)
+    : await sendDownloadedToCloud(msg.url, msg.filename, plan);
   if (localError) cloud.errors.unshift(localError);
   return cloudResult(local, cloud);
 }
@@ -123,12 +124,12 @@ function waitForDownload(id) {
 }
 
 // 明細書／適格請求書を同じURLから取得して Drive・freee へ送る。
-async function sendDownloadedToCloud(url, filename, meta, plan) {
+async function sendDownloadedToCloud(url, filename, plan) {
   if (plan.error) return { saved: [], errors: [plan.error] };
   if (plan.google === undefined && plan.freee === undefined) return { saved: [], errors: [] };
   try {
     const blob = await pdfFrom(await fetch(url, { credentials: 'include' }));
-    return sendToCloud(blob, filename, meta, plan);
+    return sendToCloud(blob, filename, plan);
   } catch (e) {
     return { saved: [], errors: [`送信用の取得に失敗（${e.message || e}）`] };
   }

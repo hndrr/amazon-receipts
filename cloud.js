@@ -28,24 +28,20 @@ async function saveSettings(input) {
   await chrome.storage.local.set(settings);
 }
 
-// ファイル名 amazon_receipts_YYYY/YYYYMMDD_Amazon_<注文番号>_<金額>[_...].pdf から日付と金額を取り出す
+// 注文日の年月はGoogle Driveのフォルダ分けにだけ使う。
 function parseName(filename) {
   const name = filename.split('/').pop();
-  const m = name.match(/^(\d{4})(\d{2})(\d{2})_Amazon_[^_]+_(\d+)/);
-  return {
-    name,
-    year: m?.[1] || '',
-    month: m?.[2] || '',
-    date: m ? `${m[1]}-${m[2]}-${m[3]}` : '',
-    amount: m ? Number(m[4]) : null,
-    isInvoice: name.includes('_適格請求書'),
-  };
+  const m = name.match(/^(\d{4})(\d{2})\d{2}_Amazon_[^_]+_\d+/);
+  return { name, year: m?.[1] || '', month: m?.[2] || '' };
 }
 
 // 注文合計とご請求額の違いで再送しないよう、拡張機能が付ける名前だけ金額を除いて比較する。
 // prefix は注文日と注文番号、suffix は書類の種類と分割時の連番を含む。
 function amazonPdfParts(name) {
-  return name.match(/^(?<prefix>\d{8}_Amazon_(?:\d{3}|D01)-\d{7}-\d{7}_)\d+(?<suffix>(?:_注文詳細|_適格請求書(?:_[1-9]\d*)?)?\.pdf)$/)?.groups;
+  const parts = name.match(/^(?<prefix>\d{8}_Amazon_(?:\d{3}|D01)-\d{7}-\d{7}_)\d+(?<suffix>(?:_注文詳細|_(?:請求書類|適格請求書)(?:_[1-9]\d*)?)?\.pdf)$/)?.groups;
+  if (!parts) return null;
+  // 旧版の「適格請求書」も同じ保存操作で取得したPDF。連番は区別する。
+  return { prefix: parts.prefix, suffix: parts.suffix.replace(/^_適格請求書/, '_請求書類') };
 }
 
 function matchesPdf(pdf, name) {
@@ -143,22 +139,22 @@ async function freeeApi(path, init, token) {
   return res;
 }
 
-function uploadToFreee(blob, filename, meta = {}, binding) {
+function uploadToFreee(blob, filename, binding, metadata) {
   return freeeQueue(async () => {
     await checkDestination('freee', binding);
-    return uploadToFreeeNow(blob, filename, meta);
+    return uploadToFreeeNow(blob, filename, metadata);
   });
 }
 
-async function uploadToFreeeNow(blob, filename, meta) {
+async function uploadToFreeeNow(blob, filename, metadata) {
   const auth = await readPrivate('freeeAuth');
   if (!auth?.binding || !auth.companyId) throw new Error('freee の事業所が選ばれていません');
-  const info = parseName(filename);
+  const name = filename.split('/').pop();
   const companyPrefix = `${auth.companyId}/`;
-  const key = companyPrefix + info.name;
+  const key = companyPrefix + name;
   const freeeSent = await readPrivate('sentHistory') || {};
   if (freeeSent[key]) return 'skip';
-  const pdf = amazonPdfParts(info.name);
+  const pdf = amazonPdfParts(name);
   if (pdf) {
     const prefix = companyPrefix + pdf.prefix;
     for (const sent of Object.keys(freeeSent)) {
@@ -166,16 +162,18 @@ async function uploadToFreeeNow(blob, filename, meta) {
       if (matchesPdf(pdf, sent.slice(companyPrefix.length))) return 'skip';
     }
   }
+  // ファイル名は検索用メモに使い、電子保存項目には転記しない。
   const form = new FormData();
   form.append('company_id', String(auth.companyId));
-  form.append('receipt', blob, info.name);
-  form.append('description', info.name.replace(/\.pdf$/, ''));
-  form.append('receipt_metadatum_partner_name', 'Amazon');
-  // ファイル名の日付は注文日。請求書の発行日とは違うことがあるので、請求書では送らない
-  if (info.date && !info.isInvoice) form.append('receipt_metadatum_issue_date', info.date);
-  // 1注文に請求書が複数あると、ファイル名の金額は注文全体の額なので送らない
-  if (info.amount != null && !meta.noAmount) form.append('receipt_metadatum_amount', String(info.amount));
-  form.append('document_type', info.isInvoice ? 'invoice' : 'receipt');
+  form.append('receipt', blob, name);
+  form.append('description', name.replace(/\.pdf$/, ''));
+  if (metadata?.documentType === 'receipt') {
+    form.append('document_type', 'receipt');
+    const { amount } = metadata;
+    if (Number.isInteger(amount) && amount >= 0 && amount <= 999_999_999_999) {
+      form.append('receipt_metadatum_amount', String(amount));
+    }
+  }
   const token = await freeeToken(auth.companyId);
   const response = await freeeApi('/api/1/receipts', { method: 'POST', body: form }, token);
   // 成功ステータスを受けた後で本文が途切れても、同じ証憑を再送しない。
@@ -225,7 +223,7 @@ async function cloudPlan(settings) {
 }
 
 // 設定で有効にした送り先（Drive・freee）へ送る。入れた先と失敗を返す。
-async function sendToCloud(blob, filename, meta = {}, plan) {
+async function sendToCloud(blob, filename, plan, metadata) {
   plan ??= await cloudPlan(await getSettings());
   const saved = [], errors = [];
   if (plan.error) return { saved, errors: [plan.error] };
@@ -233,7 +231,7 @@ async function sendToCloud(blob, filename, meta = {}, plan) {
     try { await uploadToDrive(blob, filename, plan.google, plan.driveRoot); saved.push('Google Drive'); } catch (e) { errors.push(`Drive: ${e.message || e}`); }
   }
   if (plan.freee !== undefined) {
-    try { await uploadToFreee(blob, filename, meta, plan.freee); saved.push('freee'); } catch (e) { errors.push(`freee: ${e.message || e}`); }
+    try { await uploadToFreee(blob, filename, plan.freee, metadata); saved.push('freee'); } catch (e) { errors.push(`freee: ${e.message || e}`); }
   }
   return { saved, errors };
 }

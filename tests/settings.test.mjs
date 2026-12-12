@@ -54,7 +54,8 @@ test('接続状態・接続解除は設定画面からのみ実行できる', as
 });
 
 const bytes = '%PDF-1.7\noriginal';
-const filename = 'amazon_receipts_2026/20261108_Amazon_250-1234567-1234567_817_適格請求書.pdf';
+const filename = 'amazon_receipts_2025/20250314_Amazon_000-0000000-0000001_0.pdf';
+const invoice = filename.replace('.pdf', '_請求書類.pdf');
 function setupPdf(cmd) {
   const bg = loadBackground();
   Object.assign(bg.data, { localEnabled: true, localDirectory: 'selected' });
@@ -64,8 +65,8 @@ function setupPdf(cmd) {
     async sendCommand() { return { data: btoa(bytes) }; },
   };
   bg.cloud.fetch = async () => new Response(bytes, { headers: { 'Content-Type': 'application/pdf' } });
-  const save = () => bg.request(cmd, { tab: { id: 1 }, url: 'https://www.amazon.co.jp/your-orders/orders' }, {
-    url: 'https://www.amazon.co.jp/invoice.pdf', filename, noAmount: cmd === 'download',
+  const save = metadata => bg.request(cmd, { tab: { id: 1 }, url: 'https://www.amazon.co.jp/your-orders/orders' }, {
+    url: 'https://www.amazon.co.jp/invoice.pdf', filename: cmd === 'pdf' ? filename : invoice, metadata,
   });
   return { ...bg, save };
 }
@@ -88,13 +89,14 @@ test('印刷開始後にfreeeを再接続しても別事業所には送らず、
 });
 
 for (const cmd of ['pdf', 'download']) {
+  const expectedName = cmd === 'pdf' ? filename : invoice;
   test(cmd + 'は選択した親フォルダへの保存が完了してから成功を返す', async () => {
     const bg = setupPdf(cmd);
     const writes = [];
     bg.cloud.saveToLocalFolder = async (blob, filename) => writes.push({ body: await blob.text(), filename });
     bg.cloud.sendToCloud = async () => { assert.equal(writes.length, 1); return { saved: [], errors: [] }; };
     const response = await bg.save();
-    assert.deepEqual(writes, [{ body: bytes, filename }]);
+    assert.deepEqual(writes, [{ body: bytes, filename: expectedName }]);
     assert.equal(response.ok, true);
     assert.deepEqual(Array.from(response.saved), ['選択したフォルダ']);
   });
@@ -106,14 +108,16 @@ for (const cmd of ['pdf', 'download']) {
     assert.equal(failure.ok, false);
     assert.match(failure.error, /端末: 書き込み不可/);
 
-    Object.assign(bg.data, { driveEnabled: true, freeeEnabled: true });
+    await bg.cloud.writePrivate('freeeAuth', { binding: 'connected' }, { driveEnabled: true, freeeEnabled: true });
     bg.cloud.uploadToDrive = async () => { throw new Error('接続失敗'); };
-    bg.cloud.uploadToFreee = async (blob, name, meta) => {
+    const receipt = { documentType: 'receipt', amount: 0 };
+    bg.cloud.uploadToFreee = async (blob, name, binding, metadata) => {
       assert.equal(await blob.text(), bytes);
-      assert.equal(name, filename);
-      assert.equal(meta.noAmount, cmd === 'download');
+      assert.equal(name, expectedName);
+      assert.equal(binding, 'connected');
+      assert.deepEqual(metadata, cmd === 'pdf' ? receipt : undefined);
     };
-    assert.deepEqual(structuredClone(await bg.save()), {
+    assert.deepEqual(structuredClone(await bg.save(receipt)), {
       ok: true, saved: ['freee'], warns: ['端末: 書き込み不可', 'Drive: 接続失敗'],
     });
   });
