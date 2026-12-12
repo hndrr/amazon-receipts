@@ -4,19 +4,16 @@ import { loadCloud, loadConnected, pdf } from './load-cloud.mjs';
 
 const plain = x => JSON.parse(JSON.stringify(x));
 const RECEIPT = 'amazon_receipts_2026/20261203_Amazon_250-1234567-1234567_3980.pdf';
-const INVOICE = 'amazon_receipts_2026/20261203_Amazon_250-1234567-1234567_3980_適格請求書.pdf';
+const INVOICE = RECEIPT.replace('.pdf', '_請求書類.pdf');
+const LEGACY_INVOICE = RECEIPT.replace('.pdf', '_適格請求書.pdf');
 const later = () => Date.now() + 3600_000;
 
-test('ファイル名から日付・金額・種類を読む', () => {
+test('Driveのフォルダ分けに注文日の年月を使う', () => {
   const { cloud } = loadCloud();
   assert.deepEqual(plain(cloud.parseName(RECEIPT)), {
-    name: '20261203_Amazon_250-1234567-1234567_3980.pdf',
-    year: '2026', month: '12', date: '2026-12-03', amount: 3980, isInvoice: false,
+    name: '20261203_Amazon_250-1234567-1234567_3980.pdf', year: '2026', month: '12',
   });
-  assert.equal(cloud.parseName(INVOICE).isInvoice, true);
-  const other = plain(cloud.parseName('folder/memo.pdf'));
-  assert.equal(other.date, '');
-  assert.equal(other.amount, null);
+  assert.deepEqual(plain(cloud.parseName('folder/memo.pdf')), { name: 'memo.pdf', year: '', month: '' });
 });
 
 test('base64 を PDF の Blob に戻す', async () => {
@@ -49,11 +46,11 @@ test('Drive：待機中にフォルダ名が変わったら送信せず、同じ
   });
   const plan = await cloud.cloudPlan(await cloud.getSettings());
   data.driveRoot = '共有';
-  const result = await cloud.sendToCloud(pdf(), RECEIPT, {}, plan);
+  const result = await cloud.sendToCloud(pdf(), RECEIPT, plan);
   assert.match(result.errors[0], /変更|変わりました/);
   assert.equal(calls.length, 0);
   data.driveRoot = '経費';
-  const saved = await cloud.sendToCloud(pdf(), RECEIPT, {}, plan);
+  const saved = await cloud.sendToCloud(pdf(), RECEIPT, plan);
   assert.equal(saved.saved[0], 'Google Drive');
   assert.equal(JSON.parse(calls.find(c => c.init.method === 'POST').init.body).name, '経費');
 });
@@ -163,14 +160,14 @@ test('Drive：一覧が不完全な場合は未保存と判断せず、送信を
   assert.equal(calls.filter(c => c.init.method === 'POST').length, 0);
 });
 
-test('Drive：書類の種類や請求書の連番が違えば送り、金額だけが違えば再送しない', async () => {
+test('Drive：旧名の請求書類は金額が変わっても再送せず、違う連番や種類は保存する', async () => {
   const { cloud, calls } = await loadConnected({
     settings: { driveEnabled: true },
     store: { googleToken: { accessToken: 'g', expiresAt: later() } },
     routes: driveRoutes({
       Amazon領収書: 'r', 2026: 'y', 12: 'm',
       [RECEIPT.split('/').pop()]: 'receipt',
-      [INVOICE.split('/').pop().replace('.pdf', '_1.pdf')]: 'invoice1',
+      [LEGACY_INVOICE.split('/').pop().replace('.pdf', '_1.pdf')]: 'invoice1',
     }),
   });
   const invoice = INVOICE.replace('3980', '3500');
@@ -227,47 +224,34 @@ test('freee：作成成功後に応答が途切れても送信済みの履歴を
   assert.equal(calls.length, 1);
 });
 
-test('freee：ファイルボックスに金額・種類を付けて送る（請求書は発行日を送らない）', async () => {
-  const { cloud, calls } = await loadConnected({
-    settings: freeeSettings,
-    store: { freeeToken: { accessToken: 'f-token', refreshToken: 'r', expiresAt: later() } },
-    routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', body: { receipt: { id: 9 } } }],
+for (const [label, filename] of [
+  ['領収書', RECEIPT],
+  ['請求額ゼロ', RECEIPT.replace('3980', '0')],
+  ['注文詳細', RECEIPT.replace('.pdf', '_注文詳細.pdf')],
+  ['請求書類', INVOICE],
+  ['分割分', INVOICE.replace('.pdf', '_1.pdf')],
+  ['旧名の請求書類', LEGACY_INVOICE],
+]) {
+  test(`freee：原本の確認情報がない${label}は事業所ID・PDF・検索用メモだけを送る`, async () => {
+    const { cloud, calls } = await loadConnected({
+      settings: freeeSettings,
+      store: { freeeToken: { accessToken: 'f-token', refreshToken: 'r', expiresAt: later() } },
+      routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', body: { receipt: { id: 9 } } }],
+    });
+    const blob = pdf();
+    const name = filename.split('/').pop();
+    assert.deepEqual(plain(await cloud.sendToCloud(blob, filename)), { saved: ['freee'], errors: [] });
+    assert.equal(calls.length, 1);
+    const { headers, body } = calls[0].init;
+    assert.equal(headers.Authorization, 'Bearer f-token');
+    assert.deepEqual([...body.keys()].sort(), ['company_id', 'description', 'receipt']);
+    assert.equal(body.get('company_id'), '123');
+    assert.equal(body.get('description'), name.slice(0, -4));
+    assert.equal(body.get('receipt').name, name);
+    assert.deepEqual(await body.get('receipt').arrayBuffer(), await blob.arrayBuffer());
+    assert.equal((await cloud.readPrivate('sentHistory'))['123/' + name], 9);
   });
-  assert.deepEqual(plain(await cloud.sendToCloud(pdf(), INVOICE)), { saved: ['freee'], errors: [] });
-  const [call] = calls;
-  assert.equal(call.init.headers.Authorization, 'Bearer f-token');
-  const f = call.init.body;
-  assert.equal(f.get('company_id'), '123');
-  assert.equal(f.get('receipt_metadatum_partner_name'), 'Amazon');
-  assert.equal(f.get('receipt_metadatum_issue_date'), null);
-  assert.equal(f.get('receipt_metadatum_amount'), '3980');
-  assert.equal(f.get('document_type'), 'invoice');
-  assert.equal(f.get('receipt').name, '20261203_Amazon_250-1234567-1234567_3980_適格請求書.pdf');
-  assert.equal((await cloud.readPrivate('sentHistory'))['123/20261203_Amazon_250-1234567-1234567_3980_適格請求書.pdf'], 9);
-});
-
-test('freee：1注文に請求書が複数あるときは金額を送らない', async () => {
-  const { cloud, calls } = await loadConnected({
-    settings: freeeSettings,
-    store: { freeeToken: { accessToken: 'f', refreshToken: 'r', expiresAt: later() } },
-    routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', body: { receipt: { id: 2 } } }],
-  });
-  await cloud.sendToCloud(pdf(), INVOICE.replace('.pdf', '_1.pdf'), { noAmount: true });
-  const f = calls[0].init.body;
-  assert.equal(f.get('receipt_metadatum_amount'), null);
-});
-
-test('freee：領収書には注文日を日付として付ける', async () => {
-  const { cloud, calls } = await loadConnected({
-    settings: freeeSettings,
-    store: { freeeToken: { accessToken: 'f', refreshToken: 'r', expiresAt: later() } },
-    routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', body: { receipt: { id: 3 } } }],
-  });
-  await cloud.sendToCloud(pdf(), RECEIPT);
-  const f = calls[0].init.body;
-  assert.equal(f.get('receipt_metadatum_issue_date'), '2026-12-03');
-  assert.equal(f.get('document_type'), 'receipt');
-});
+}
 
 test('freee：同時に送っても送信済みの記録が消えない', async () => {
   let id = 0;
@@ -292,13 +276,15 @@ test('freee：一度送ったものは送らない', async () => {
   assert.equal(calls.length, 0);
 });
 
-test('freee：旧ファイル名の送信履歴をそのまま使い、金額だけが変わっても再送しない', async () => {
+test('freee：旧名の送信履歴を残し、金額や請求書類の表記が変わっても再送しない', async () => {
   const freeeSent = {
     '123/20261203_Amazon_250-1234567-1234567_3980.pdf': 1,
+    ['123/' + LEGACY_INVOICE.split('/').pop()]: 2,
     '123/20261203_Amazon_D01-1234567-1234567_3980_適格請求書_1.pdf': true,
   };
   const { cloud, calls } = await loadConnected({ settings: freeeSettings, store: { freeeSent: { ...freeeSent } } });
-  const invoice = 'amazon_receipts_2026/20261203_Amazon_D01-1234567-1234567_3500_適格請求書_1.pdf';
+  const invoice = 'amazon_receipts_2026/20261203_Amazon_D01-1234567-1234567_3500_請求書類_1.pdf';
+  assert.equal(await cloud.uploadToFreee(pdf(), INVOICE), 'skip');
   assert.equal(await cloud.uploadToFreee(pdf(), RECEIPT.replace('3980', '0')), 'skip');
   assert.equal(await cloud.uploadToFreee(pdf(), invoice), 'skip');
   assert.equal(calls.length, 0);

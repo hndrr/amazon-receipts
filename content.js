@@ -166,15 +166,13 @@
         // 注文詳細ページにも「領収書等」リンクがあるので、それは数えない
         const isReceipt = /領収書(?!等)|請求書/.test(t.replace(/注文の詳細[\s\S]*$/, ''));
         if (!isReceipt && i < tries.length - 1) continue;
-        // ポイントやギフト券の適用前の注文合計が先に並ぶことがある。ご請求額が0円でも優先する。
-        const billed = yen(t.match(/ご請求額\s*[:：]?\s*[￥¥]\s*[\d,]+/)?.[0])
-          ?? yen(t.match(/(?:この注文の合計|注文合計)\s*[:：]?\s*[￥¥]\s*[\d,]+/)?.[0]);
-        return { html: cleanReceipt(doc, isReceipt), styles: pageStyles(doc), kind: isReceipt ? '領収書' : '注文詳細', billed, text: t };
+        const orderTotal = yen(t.match(/(?:この注文の合計|注文合計)\s*[:：]?\s*[￥¥]\s*[\d,]+/)?.[0]);
+        return { html: cleanReceipt(doc, isReceipt), styles: pageStyles(doc), kind: isReceipt ? '領収書' : '注文詳細', orderTotal };
       } catch (e) {
         if (/サインイン/.test(e.message)) throw e;
       }
     }
-    return { html: '<p style="color:#c00">取得できませんでした</p>', kind: '失敗', billed: null, text: '' };
+    return { html: '<p style="color:#c00">取得できませんでした</p>', kind: '失敗', orderTotal: null };
   }
 
   // ---------- 明細書／適格請求書 ----------
@@ -220,20 +218,20 @@
     try {
       for (const [i, o] of targets.entries()) {
         if (state.cancel) break;
-        status.textContent = `明細書／適格請求書を保存中… ${i + 1} / ${targets.length}`;
+        status.textContent = `請求書類を保存中… ${i + 1} / ${targets.length}`;
         progress(i + 1, targets.length);
         const links = await fetchInvoiceLinks(o);
         if (!links.length) none.push(o.id);
         for (const [n, url] of links.entries()) {
           const amount = o.billed ?? o.total ?? 0;
-          const filename = `amazon_receipts_${o.date.slice(0, 4)}/${o.date}_Amazon_${o.id}_${amount}_適格請求書${links.length > 1 ? `_${n + 1}` : ''}.pdf`;
-          const res = await chrome.runtime.sendMessage({ cmd: 'download', url, filename, noAmount: links.length > 1 });
+          const filename = `amazon_receipts_${o.date.slice(0, 4)}/${o.date}_Amazon_${o.id}_${amount}_請求書類${links.length > 1 ? `_${n + 1}` : ''}.pdf`;
+          const res = await chrome.runtime.sendMessage({ cmd: 'download', url, filename });
           if (res?.ok) { files++; res.saved?.forEach(d => dest.add(d)); } else failed.push(`${o.id}（${res?.error || '不明'}）`);
           if (res?.warns?.length) warns.push(`${o.id}（${res.warns.join(' / ')}）`);
         }
         await sleep(500);
       }
-      status.textContent = `明細書／適格請求書を${files}件保存しました${where(dest)}`
+      status.textContent = `請求書類を${files}件保存しました${where(dest)}`
         + (none.length ? `\n見つからなかった注文：${none.length}件（${none.slice(0, 5).join(', ')}${none.length > 5 ? ' ほか' : ''}）` : '')
         + (failed.length ? `\n保存できなかったもの：${failed.join(', ')}` : '')
         + (warns.length ? `\n一部の保存先で失敗：${warns.join(', ')}` : '');
@@ -270,7 +268,7 @@
   const btnAll = h('button', { onclick: () => toggleAll(true) }, '全選択');
   const btnNone = h('button', { onclick: () => toggleAll(false) }, '全解除');
   const btnShow = h('button', { class: 'arx-primary', onclick: showReceipts, disabled: true }, '領収書を表示');
-  const btnInv = h('button', { onclick: () => saveInvoices(), disabled: true }, '適格請求書PDF');
+  const btnInv = h('button', { onclick: () => saveInvoices(), disabled: true, title: '明細書・適格請求書などを保存' }, '請求書類PDF');
   const btnCsv = h('button', { onclick: csv, disabled: true }, 'CSV');
   const btnSettings = h('button', {
     type: 'button',
@@ -372,10 +370,12 @@
         view.append(box);
         try {
           const r = await fetchReceipt(o);
-          Object.assign(o, { kind: r.kind, billed: r.billed });
+          o.kind = r.kind;
           if (!o.items.length) o.items = [];
           if (r.styles) cssLoads.push(...addStyles(view, r.styles));
           box.innerHTML = `<div class="arx-label"></div>${r.html}`;
+          // ファイル名とCSVでは、明記された0円も優先し、読めない場合だけ注文合計を使う。
+          o.billed = receiptCharge(box.innerText) ?? r.orderTotal;
           box.firstChild.textContent = `${o.date}　${o.id}　${r.kind}${r.kind === '領収書' ? '' : '（領収書ページが見つからず）'}`;
         } catch (e) {
           box.firstChild.textContent = `${o.id}　${e.message}`;
@@ -399,6 +399,25 @@
     setBusy(false);
   }
 
+  // 表示された本文に「ご請求額」が一つだけあり、円単位の整数と確認できる場合に限る。
+  function receiptCharge(body) {
+    const parts = body.split('ご請求額');
+    if (parts.length !== 2 || !/\s$/.test(parts[0])) return null;
+    const price = parts[1].match(/^\s*[:：]?\s*[￥¥]\s*(0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?=\s|円|$)/);
+    return price ? Number(price[1].replace(/,/g, '')) : null;
+  }
+
+  // 印刷対象の見出しと本文を確認する。注文詳細のリンクやファイル名は根拠にしない。
+  function receiptMetadata(box, orderId) {
+    const headings = $$('h1, [role="heading"][aria-level="1"]', box);
+    if (headings.length !== 1 || headings[0].innerText?.trim() !== '領収書') return;
+    const body = box.innerText.replace(box.firstChild.innerText, ''); // パネルが付けた注文番号を除く
+    const ids = new Set(body.match(ORDER_ID));
+    if (ids.size !== 1 || !ids.has(orderId)) return;
+
+    return { documentType: 'receipt', amount: receiptCharge(body) };
+  }
+
   async function savePdfs(view, targets, btn) {
     btn.disabled = true;
     const boxes = $$('.arx-receipt', view);
@@ -412,7 +431,8 @@
       const amount = o.billed ?? o.total ?? 0;
       const filename = `amazon_receipts_${o.date.slice(0, 4)}/${o.date}_Amazon_${o.id}_${amount}${o.kind === '領収書' ? '' : '_注文詳細'}.pdf`;
       status.textContent = `PDF保存中… ${i + 1} / ${boxes.length}`;
-      const res = await chrome.runtime.sendMessage({ cmd: 'pdf', filename });
+      const metadata = o.kind === '領収書' ? receiptMetadata(box, o.id) : undefined;
+      const res = await chrome.runtime.sendMessage({ cmd: 'pdf', filename, metadata });
       if (res?.ok) { ok++; res.saved?.forEach(d => dest.add(d)); } else failed.push(`${o.id}（${res?.error || '不明'}）`);
       if (res?.warns?.length) warns.push(`${o.id}（${res.warns.join(' / ')}）`);
       await sleep(300);

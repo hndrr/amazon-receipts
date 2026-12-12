@@ -179,7 +179,7 @@ test('ダウンロード中に接続先が変わった場合、新しい送信�
   const plan = await cloud.cloudPlan(await cloud.getSettings());
   await cloud.writePrivate('googleAuth', { binding: 'changed', clientId: 'other' });
   await cloud.writePrivate('freeeAuth', { binding: 'changed', companyId: '456' });
-  const result = await cloud.sendToCloud(pdf(), invoice, {}, plan);
+  const result = await cloud.sendToCloud(pdf(), invoice, plan);
   assert.equal(result.errors.length, 2);
   for (const error of result.errors) assert.match(error, /接続先が変わりました/);
   assert.equal(calls.length, 0);

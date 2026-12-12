@@ -26,7 +26,7 @@ Google Drive・freeeへの保存は任意です。拡張機能が開発者やAI�
 - 明細書・適格請求書のPDFを一括ダウンロードする
 - 端末・Google Drive・freeeに同時保存する（クラウドは重複防止）
 - 注文一覧をCSVで書き出す
-- [Agent Skill](.agents/skills/amazon-freee-bookkeeping)（別途導入）でfreeeの証憑を確認し、承認後に取引へ添付する
+- [Agent Skill](.agents/skills/amazon-freee-bookkeeping)（別途導入）でfreeeの入力項目と添付先を確認し、承認後に反映する
 
 ## インストール
 
@@ -48,9 +48,9 @@ Chrome 140以降が必要です。Chrome ウェブストアには出していま
 2. 右下のパネルで期間を選び、「読み込み」を押す
 3. 絞り込んで、必要な注文にチェックを入れる
 4. 次のどれかを押す
-   - **領収書を表示**：領収書を並べて表示。そこから「まとめて印刷」か「1件ずつPDF保存」
-   - **適格請求書PDF**：明細書／適格請求書のPDFをそのまま保存
-   - **CSV**：表示中の注文の一覧を保存
+   - **領収書を表示** で領収書を並べ、「まとめて印刷」か「1件ずつPDF保存」を選択
+   - **請求書類PDF** で明細書や適格請求書などをそのまま保存
+   - **CSV** で表示中の注文の一覧を保存
 
 11月の注文に絞り込んだパネル（サンプル）
 
@@ -74,9 +74,9 @@ Chrome 140以降が必要です。Chrome ウェブストアには出していま
 | 種類 | ファイル名 |
 | --- | --- |
 | 領収書 | `YYYYMMDD_Amazon_<注文番号>_<金額>.pdf` |
-| 明細書／適格請求書 | `YYYYMMDD_Amazon_<注文番号>_<金額>_適格請求書.pdf`（1注文に複数あるときは末尾に `_1`、`_2`） |
+| 請求書類 | `YYYYMMDD_Amazon_<注文番号>_<金額>_請求書類.pdf`（1注文に複数あるときは末尾に `_1`、`_2`） |
 
-領収書ページが取れず注文詳細ページで代わりにしたものは、末尾に `_注文詳細` が付きます。
+領収書の代わりに注文詳細を保存した場合は、末尾に `_注文詳細` が付きます。
 
 ## Google Drive・freee への保存
 
@@ -110,7 +110,7 @@ AIによる証憑の確認や取引への添付は、拡張機能から独立し
 使う場合は、エージェントや接続ツールが扱う注文情報や会計データの範囲と、各サービスの利用条件を確認してください。
 
 [amazon-freee-bookkeeping](.agents/skills/amazon-freee-bookkeeping/SKILL.md) は、Amazonの領収書や適格請求書をfreeeの既存取引と照合するスキルです。\
-どの取引にどのPDFを添付するか、事業所ごとに一覧で確認できます。
+発行元や発行日、金額などの入力内容と、PDFの添付先を事前に確認できます。
 
 ```sh
 npx skills add hndrr/amazon-receipts --skill amazon-freee-bookkeeping -g
@@ -124,7 +124,7 @@ npx skills add hndrr/amazon-receipts --skill amazon-freee-bookkeeping -g
 Amazonの注文履歴とfreeeの対象事業所にアクセスできるエージェントに、次のように依頼します。
 
 > amazon-freee-bookkeeping を使って、今年のAmazonの領収書と適格請求書をfreeeに保存してください。\
-> 既存取引と照合し、添付する前に候補を見せてください。
+> PDFの記載とfreeeの登録内容を照合し、修正案と既存取引への添付候補を見せてください。承認した分だけ入力・添付してください。
 
 ## 注意
 
