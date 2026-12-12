@@ -37,7 +37,20 @@ test('Google：再起動後は操作時だけ非対話で同一アカウント�
   assert.equal(await next.cloud.googleToken(), 'google-access');
   assert.equal(next.flows[0].interactive, false);
   assert.equal(new URL(next.flows[0].url).searchParams.get('prompt'), 'none');
+  assert.equal(new URL(env.flows[0].url).searchParams.has('login_hint'), false);
+  assert.equal(new URL(next.flows[0].url).searchParams.get('login_hint'), 'test@example.com');
   assert.notEqual(new URL(next.flows[0].url).searchParams.get('state'), new URL(env.flows[0].url).searchParams.get('state'));
+});
+
+test('Google：期限切れ後の再認証でメールの代わりに表示名を送らない', async () => {
+  const env = loadCloud({ authFlow, routes: [
+    { ...about, body: { user: { permissionId: 'account1', displayName: '表示名' } } },
+  ] });
+  await env.cloud.connectCloud('google', google);
+  env.session.googleToken.expiresAt = Date.now() - 1;
+  assert.equal(await env.cloud.googleToken(), 'google-access');
+  assert.equal(env.flows.length, 2);
+  assert.equal(new URL(env.flows[1].url).searchParams.has('login_hint'), false);
 });
 
 test('Google：アカウント変更後は送信せず、明示的な再接続と送信先確認を必要とする', async () => {
