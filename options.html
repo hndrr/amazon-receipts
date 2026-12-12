@@ -46,7 +46,7 @@
       <label class="field">保存先フォルダ名<input type="text" id="driveRoot"></label>
       <p class="note">マイドライブの「フォルダ名 / 年 / 月」に保存します。接続時にアカウントの識別子とメールアドレスなどを取得し、送信先を確認します。</p>
       <details id="googleCredentials" class="credentials">
-        <summary>Google Driveの接続設定</summary>
+        <summary>接続設定を<span class="when-closed">開く</span><span class="when-open">閉じる</span></summary>
         <p class="note"><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Google CloudでOAuthクライアントを作成</a>し、次のリダイレクトURLを登録してください。</p>
         <code data-redirect></code>
         <label class="field">OAuth クライアントID
@@ -71,7 +71,7 @@
       <label class="destination"><input type="checkbox" id="freeeEnabled" disabled> freeeのファイルボックスに保存する</label>
       <p class="note">認可画面で選んだ1事業所に、PDFと書類の種類・発行元・該当する日付や金額を送ります。事業所を変更するときは再接続してください。</p>
       <details id="freeeCredentials" class="credentials">
-        <summary>freeeの接続設定</summary>
+        <summary>接続設定を<span class="when-closed">開く</span><span class="when-open">閉じる</span></summary>
         <p class="note"><a href="https://app.secure.freee.co.jp/developers/applications" target="_blank" rel="noopener noreferrer">freeeで接続用アプリを作成</a>し、次のコールバックURLを登録してください。</p>
         <code data-redirect></code>
         <label class="field">Client ID<input type="text" id="freeeClientId" autocomplete="off"></label>

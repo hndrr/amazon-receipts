@@ -30,8 +30,18 @@ input[type="text"], input[type="password"], select { display: block; width: 100%
 .local-destination select { width: 18rem; max-width: 100%; min-width: 0; margin: 0; padding: 6px 8px; font-size: 14px; text-overflow: ellipsis; }
 .local-destination select:disabled { background: var(--arx-secondary); border-color: var(--arx-border); color: var(--arx-muted); }
 .credentials { margin-top: 12px; }
-summary { width: fit-content; cursor: pointer; color: var(--arx-muted); font-size: 16px; }
-details[open] > summary { margin-bottom: 10px; }
+.credentials summary {
+  display: block;
+  width: fit-content;
+  cursor: pointer;
+  color: var(--arx-link);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.credentials summary:hover { color: var(--arx-heading); }
+.credentials[open] > summary { margin-bottom: 10px; }
+.credentials[open] .when-closed, .credentials:not([open]) .when-open { display: none; }
 .save-settings { border-top: 1px solid var(--arx-divider); padding-top: 16px; }
 #msg { margin: 8px 0 0; white-space: pre-wrap; }
 #msg:empty { display: none; }

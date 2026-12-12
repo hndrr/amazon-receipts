@@ -57,7 +57,7 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 2. 作成したプロジェクトを選択し、Google Drive API を有効にします。
 3. Google Auth Platform でアプリ名、サポート用メールアドレス、対象ユーザー、連絡先を設定します。
 4. OAuth クライアントを「ウェブ アプリケーション」で作成し、承認済みのリダイレクト URI に[拡張機能のリダイレクトURL](#接続用アプリに登録するurl)を登録します。
-5. 「Google Driveの接続設定」を開いてクライアントIDを入力します。送信内容を確認し、同意欄にチェックを入れて「Google に接続」を押します。ChromeでDrive APIとトークン失効用の通信を許可します。
+5. Google Drive欄の接続設定にクライアントIDを入力します。送信内容を確認し、同意欄にチェックを入れて「Google に接続」を押します。ChromeでDrive APIとトークン失効用の通信を許可します。
 
 専用プロジェクトを選んだ直後の Google Auth Platform です。「開始」から基本情報を設定します。
 
@@ -90,7 +90,7 @@ freee会計の個人向けスタータープランでは、ファイルボック
 2. 新規アプリを追加し、自分の事業所で使う「プライベートアプリ」を選びます。アプリ名と概要を入力し、[デベロッパー規約](https://app.secure.freee.co.jp/terms-developers.html)・[API利用規約](https://app.secure.freee.co.jp/terms-freee-api.html)を確認して作成します。
 3. コールバックURLに[拡張機能のリダイレクトURL](#接続用アプリに登録するurl)を登録します。
 4. 「権限設定」で `[会計] 事業所` の参照と、`[会計] ファイルボックス` の参照・更新を選び、下書き保存します。
-5. 「freeeの接続設定」を開き、発行された Client ID と Client Secret を入力します。
+5. freee欄の接続設定に、発行された Client ID と Client Secret を入力します。
 6. 送信内容を確認し、同意欄にチェックを入れて「freee に接続」を押します。Chromeでfreeeの認証と会計APIへの通信を許可します。
 7. **freeeの認可画面で送信先の1事業所を選択**し、権限を確認して許可します。所属する事業所が1つの場合、選択画面は省略されます。設定画面で事業所名とIDを確認し、「freeeのファイルボックスに保存する」をオンにして「設定を保存」を押します。
 
