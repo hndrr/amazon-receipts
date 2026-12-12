@@ -169,10 +169,6 @@ $('localDirectory').onchange = async () => {
 
 async function connect(provider) {
   if (busy || !connections) return;
-  if (!$(provider + 'Consent').checked) {
-    displayNote(provider, '送信内容を確認して同意欄にチェックを入れてください。', true);
-    return;
-  }
   const clientId = $(provider + 'ClientId').value.trim();
   const secret = provider === 'freee' ? $('freeeClientSecret').value.trim() : undefined;
   if (!connections[provider].configured && (!clientId || (provider === 'freee' && !secret))) {
@@ -186,10 +182,9 @@ async function connect(provider) {
   try {
     // ユーザー操作から直接、選択したサービスのホストだけを要求する。
     if (!await chrome.permissions.request(CLOUD_HOSTS[provider])) throw new Error('通信の許可が必要です。接続していません。');
-    await call('connect-' + provider, { clientId, secret, consent: true });
+    await call('connect-' + provider, { clientId, secret });
     manualRevoke.delete(provider);
     $(provider + 'ClientId').value = '';
-    $(provider + 'Consent').checked = false;
     await refreshConnections();
     displayNote(provider, '送信先を確認し、保存をオンにして「設定を保存」を押してください。');
   } catch (e) { displayNote(provider, e.message, true); }
@@ -213,7 +208,6 @@ async function disconnect(provider) {
     if (!revoked) manualRevoke.add(provider);
     $(provider + 'ClientId').value = '';
     if (provider === 'freee') $('freeeClientSecret').value = '';
-    $(provider + 'Consent').checked = false;
     await refreshConnections();
     displayNote(provider, revoked ? '端末の接続情報を削除し、トークンを無効にしました。'
       : '端末の接続情報を削除しました。トークンの失効を確認できません。下のリンクから連携を解除してください。', !revoked);

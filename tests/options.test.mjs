@@ -65,7 +65,6 @@ for (const action of ['choose', 'downloads']) {
     const { elements, folder, save, data } = await loadOptions({ permission: 'granted' });
     const original = folder();
     elements.googleClientId.value = 'google';
-    elements.googleConsent.checked = true;
     await elements.connectGoogle.onclick();
     elements.driveEnabled.checked = true;
     elements.localDirectory.value = action;
@@ -192,12 +191,11 @@ test('設定の保存でも再許可を求め、拒否されている場合は�
   assert.deepEqual(denied.requests, []);
 });
 
-test('同意と対象ホストの許可が必要で、権限拒否時には接続しない', async () => {
+test('接続設定が未入力のときやホスト権限が拒否されたときは接続しない', async () => {
   const { elements, hosts, commands } = await loadOptions({ granted: false });
-  elements.googleClientId.value = 'google';
   await elements.connectGoogle.onclick();
   assert.deepEqual(hosts, []);
-  elements.googleConsent.checked = true;
+  elements.googleClientId.value = 'google';
   await elements.connectGoogle.onclick();
   assert.deepEqual(hosts, ['https://www.googleapis.com/*', 'https://oauth2.googleapis.com/*']);
   assert.equal(elements.googleConnectionNote.dataset.error, 'true');
@@ -210,14 +208,12 @@ test('対象サービスの資格情報だけを送る。接続後も明示的�
   elements.googleClientId.value = 'google';
   elements.freeeClientId.value = 'freee';
   elements.freeeClientSecret.value = 'secret';
-  elements.googleConsent.checked = true;
   await elements.connectGoogle.onclick();
   const g = commands.find(c => c.cmd === 'connect-google');
   assert.equal(elements.googleSaveOptions.hidden, false);
   assert.equal(elements.freeeSaveOptions.hidden, true);
   assert.equal(g.clientId, 'google');
   assert.equal(g.secret, undefined);
-  elements.freeeConsent.checked = true;
   await elements.connectFreee.onclick();
   const f = commands.find(c => c.cmd === 'connect-freee');
   assert.equal(elements.freeeSaveOptions.hidden, false);

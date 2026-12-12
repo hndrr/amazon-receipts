@@ -73,8 +73,6 @@ a { color: var(--arx-link); }
 .cloud-info { font-size: 14px; color: var(--arx-muted); }
 .cloud-info h2 { color: var(--arx-text); }
 .cloud-info p { margin: 6px 0; }
-.consent { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; font-size: 14px; }
-.consent input { flex-shrink: 0; }
 .account { margin: 6px 0 0; font-size: 15px; overflow-wrap: anywhere; font-weight: 600; }
 .account:empty { display: none; }
 .notice { padding: 10px 12px; background: #fff7df; color: #654905; border-left: 3px solid var(--arx-accent); }

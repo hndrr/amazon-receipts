@@ -206,7 +206,6 @@ async function connectFreee(auth) {
 }
 
 async function connectCloud(provider, input) {
-  if (input.consent !== true) throw new Error('送信内容をご確認ください。');
   await requirePermission(provider);
   const name = provider + 'Auth';
   const old = (await readVault())[name];

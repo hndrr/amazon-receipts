@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { loadCloud, loadConnected, pdf, REDIRECT } from './load-cloud.mjs';
 
-const google = { clientId: 'client-id', consent: true };
+const google = { clientId: 'client-id' };
 const freee = { ...google, secret: 'client-secret' };
 const invoice = 'amazon_receipts_2026/20261203_Amazon_250-1234567-1234567_3980_適格請求書.pdf';
 const path = '123/' + invoice.split('/').pop();
@@ -157,13 +157,12 @@ for (const provider of ['google', 'freee']) {
       assert.deepEqual({ session, data }, before);
     });
   }
-  test(provider + '：state違い、別のリダイレクト先、未同意、権限なしを拒否', async () => {
+  test(provider + '：state違い、別のリダイレクト先、権限なしを拒否', async () => {
     for (const modify of [value => value.replace(/state=.+$/, 'state=wrong'), value => value.replace(REDIRECT, REDIRECT + 'other'),
       value => value.replace(REDIRECT, 'https://example.org/'), value => value + '&state=extra',
       value => value + '&error=access_denied', value => value + '&' + (provider === 'google' ? 'access_token' : 'code') + '=extra']) {
       const { cloud, calls, flows, data } = loadCloud({ authFlow: url => modify(authFlow(url)) });
       await assert.rejects(cloud.connectCloud(provider, freee), /応答が正しくありません/);
-      await assert.rejects(cloud.connectCloud(provider, { ...freee, consent: false }), /送信内容/);
       cloud.chrome.permissions.contains = async () => false;
       await assert.rejects(cloud.connectCloud(provider, freee), /許可/);
       assert.equal(flows.length, 1);
