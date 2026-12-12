@@ -97,10 +97,10 @@ Chrome ウェブストアには出していません。
 - [電子帳簿等保存制度特設サイト（国税庁）](https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/tokusetsu/index.htm)
 - [電子帳簿保存法一問一答【電子取引関係】](https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/07denshi/02.htm)
 
-## AIエージェントでfreeeの取引に証憑を添付する（任意）
+## AIエージェントでfreeeの証憑を整理する（任意）
 
-[amazon-freee-bookkeeping](.agents/skills/amazon-freee-bookkeeping/SKILL.md) は、Amazonの領収書や適格請求書をfreeeの既存取引と照合するスキルです。\
-添付前に、事業所・取引・証憑の対応を一覧で確認できます。
+[amazon-freee-bookkeeping](.agents/skills/amazon-freee-bookkeeping/SKILL.md) で、Amazonの証憑をfreeeの既存取引に添付できます。\
+保存済みのPDFをもとに、[電子保存項目やインボイス情報の確認・入力](.agents/skills/amazon-freee-bookkeeping/references/invoice.md) だけを頼むこともできます。
 
 ```sh
 npx skills add hndrr/amazon-receipts --skill amazon-freee-bookkeeping -g
@@ -115,6 +115,11 @@ Amazonの注文履歴とfreeeの対象事業所にアクセスできるエージ
 
 > amazon-freee-bookkeeping を使って、今年のAmazonの領収書と適格請求書をfreeeに保存してください。\
 > 既存取引と照合し、添付する前に候補を見せてください。
+
+保存済みの証憑に入力する場合の依頼例です。
+
+> amazon-freee-bookkeeping で、今年のAmazonの証憑とfreeeの入力内容を照合してください。\
+> 発行日・金額・登録番号・適格区分などの変更前後を見せて、承認した分だけ入力してください。
 
 ## 注意
 
