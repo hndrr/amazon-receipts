@@ -112,14 +112,18 @@ const q = s => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 async function driveFind(token, name, parent, folder) {
   const pdf = folder ? null : amazonPdfParts(name);
-  const byName = pdf ? `name contains '${q(pdf.prefix)}'` : `name = '${q(name)}'`;
-  const query = [byName, `'${parent}' in parents`, 'trashed = false',
-    folder ? "mimeType = 'application/vnd.google-apps.folder'" : "mimeType != 'application/vnd.google-apps.folder'"].join(' and ');
-  const params = new URLSearchParams({ q: query, fields: 'nextPageToken,files(id,name)', spaces: 'drive' });
+  const filters = [`'${parent}' in parents`, 'trashed = false',
+    folder ? "mimeType = 'application/vnd.google-apps.folder'" : "mimeType != 'application/vnd.google-apps.folder'"];
+  // 注文番号に含まれる記号の検索に依存せず、AmazonのPDFは月フォルダの一覧から照合する。
+  if (!pdf) filters.unshift(`name = '${q(name)}'`);
+  const params = new URLSearchParams({
+    q: filters.join(' and '), fields: 'nextPageToken,incompleteSearch,files(id,name)', spaces: 'drive', pageSize: '1000',
+  });
   for (;;) {
-    const { files, nextPageToken } = await drive(`/drive/v3/files?${params}`, {}, token);
+    const { files, nextPageToken, incompleteSearch } = await drive(`/drive/v3/files?${params}`, {}, token);
     const found = pdf ? files.find(file => matchesPdf(pdf, file.name)) : files[0];
     if (found) return found.id;
+    if (incompleteSearch) throw new Error('Google Driveの一覧を取得できませんでした。もう一度保存してください');
     if (!nextPageToken) return null;
     params.set('pageToken', nextPageToken);
   }

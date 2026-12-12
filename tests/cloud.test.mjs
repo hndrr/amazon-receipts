@@ -49,9 +49,13 @@ function driveRoutes(existing = {}) {
       match: 'https://www.googleapis.com/drive/v3/files?', method: 'GET',
       body: u => {
         const q = new URL(u).searchParams.get('q');
-        const [, op, value] = q.match(/^name (=|contains) '((?:[^'\\]|\\.)*)'/);
+        const exact = q.match(/^name = '((?:[^'\\]|\\.)*)'/);
+        if (!exact) {
+          assert.doesNotMatch(q, /\bname\b/);
+          assert.match(q, /mimeType != 'application\/vnd\.google-apps\.folder'/);
+        }
         const files = Object.keys(existing)
-          .filter(name => op === '=' ? name === value : name.startsWith(value))
+          .filter(name => exact ? name === exact[1] : name.endsWith('.pdf'))
           .map(name => ({ id: existing[name], name }));
         return { files };
       },
@@ -87,28 +91,58 @@ test('Drive：同じ名前のファイルがあれば送らない', async () => 
   assert.equal(calls.filter(c => c.init.method === 'POST').length, 0);
 });
 
-test('Drive：保存先の次ページに注文合計で保存した領収書があれば、0円でも再送しない', async () => {
+function loadDrivePages(pages) {
   const routes = driveRoutes({ Amazon領収書: 'r', 2026: 'y', 12: 'm' });
   const folders = routes[0].body;
-  const pages = [];
+  const requested = [];
   routes[0].body = u => {
     const params = new URL(u).searchParams;
     const query = params.get('q');
     if (!query.includes('mimeType !=')) return folders(u);
-    assert.match(query, /^name contains '20261203_Amazon_250-1234567-1234567_'/);
+    assert.doesNotMatch(query, /\bname\b/);
     assert.match(query, /'m' in parents and trashed = false/);
+    assert.match(query, /mimeType != 'application\/vnd\.google-apps\.folder'/);
     assert.match(params.get('fields'), /nextPageToken/);
+    assert.match(params.get('fields'), /incompleteSearch/);
     assert.match(params.get('fields'), /files\(id,name\)/);
-    const page = params.get('pageToken');
-    pages.push(page);
-    if (!page) return { files: [{ id: 'i', name: INVOICE.split('/').pop() }], nextPageToken: 'next' };
-    return { files: [{ id: 'r1', name: RECEIPT.split('/').pop() }] };
+    const token = params.get('pageToken') ?? 'first';
+    assert.ok(pages[token] && !requested.includes(token), token);
+    requested.push(token);
+    return pages[token];
   };
   const { cloud, calls } = loadCloud({
     store: { googleToken: { accessToken: 'g', expiresAt: later() } }, routes,
   });
+  return { cloud, calls, requested };
+}
+
+test('Drive：ファイル名で検索せずに月フォルダをたどり、空ページの先にある領収書も再送しない', async () => {
+  const { cloud, calls, requested } = loadDrivePages({
+    first: { files: [{ id: 'i', name: INVOICE.split('/').pop() }], nextPageToken: 'empty' },
+    empty: { files: [], nextPageToken: 'next' },
+    next: { files: [{ id: 'r1', name: RECEIPT.split('/').pop() }], nextPageToken: 'unused' },
+  });
   assert.equal(await cloud.uploadToDrive(pdf(), RECEIPT.replace('3980', '0')), 'skip');
-  assert.deepEqual(pages, [null, 'next']);
+  assert.deepEqual(requested, ['first', 'empty', 'next']);
+  assert.equal(calls.filter(c => c.init.method === 'POST').length, 0);
+});
+
+test('Drive：別の注文や独自のファイル名だけがある場合は最後のページまで確認して送る', async () => {
+  const { cloud, calls, requested } = loadDrivePages({
+    first: { files: [{ id: 'a', name: '20261203_Amazon_250-1234567-1234568_3980.pdf' }], nextPageToken: 'last' },
+    last: { files: [{ id: 'b', name: '20261203_Amazon_250-1234567-1234567_3980_控え.pdf' }] },
+  });
+  assert.equal(await cloud.uploadToDrive(pdf(), RECEIPT), 'ok');
+  assert.deepEqual(requested, ['first', 'last']);
+  assert.equal(calls.filter(c => c.url.includes('/upload/')).length, 1);
+});
+
+test('Drive：一覧が不完全な場合は未保存と判断せず、送信を止める', async () => {
+  const { cloud, calls } = loadDrivePages({
+    first: { files: [], nextPageToken: 'last' },
+    last: { files: [], incompleteSearch: true },
+  });
+  await assert.rejects(cloud.uploadToDrive(pdf(), RECEIPT), /一覧を取得できませんでした/);
   assert.equal(calls.filter(c => c.init.method === 'POST').length, 0);
 });
 
