@@ -45,7 +45,6 @@ function renderConnections() {
   }
   $('save').disabled = busy;
   $('clearHistory').disabled = busy || !connections?.hasHistory;
-  $('migration').hidden = !connections?.google.legacy && !connections?.freee.legacy;
 }
 
 async function refreshConnections() {
