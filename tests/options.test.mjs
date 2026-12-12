@@ -14,7 +14,7 @@ async function loadOptions({ permission = 'prompt', settings = {}, granted = tru
   for (const [tag, id] of html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)) {
     elements[id] = { type: tag.includes('type="checkbox"') ? 'checkbox' : 'text', value: '', dataset: {} };
   }
-  const requests = [], commands = [];
+  const requests = [], commands = [], pickerCalls = [];
   const folder = {
     name: 'Test',
     async queryPermission() { return permission; },
@@ -42,7 +42,8 @@ async function loadOptions({ permission = 'prompt', settings = {}, granted = tru
     chrome: cloud.chrome,
     navigator: { locks: { request: (_name, fn) => fn() } },
     window: { confirm: () => confirmed, addEventListener(type, handle) { listeners[type] = handle; },
-      async showDirectoryPicker() {
+      async showDirectoryPicker(options) {
+        pickerCalls.push(options);
         if (cancelPicker) throw new DOMException('cancel', 'AbortError');
         return { ...folder, name: '変更後' };
       } },
@@ -57,7 +58,7 @@ async function loadOptions({ permission = 'prompt', settings = {}, granted = tru
   };
   await vm.runInContext(script, context);
   const save = () => elements.settingsForm.onsubmit({ preventDefault() {} });
-  return { elements, data, commands, requests, save, hosts, listeners, state, folder: () => current };
+  return { elements, data, commands, requests, pickerCalls, save, hosts, listeners, state, folder: () => current };
 }
 
 for (const action of ['choose', 'downloads']) {
@@ -67,8 +68,11 @@ for (const action of ['choose', 'downloads']) {
     elements.googleClientId.value = 'google';
     await elements.connectGoogle.onclick();
     elements.driveEnabled.checked = true;
-    elements.localDirectory.value = action;
-    await elements.localDirectory.onchange();
+    if (action === 'choose') await elements.chooseLocalFolder.onclick();
+    else {
+      elements.localDirectory.value = action;
+      await elements.localDirectory.onchange();
+    }
     assert.equal(elements.localDirectory.value, action === 'choose' ? 'selected' : 'downloads');
     await save();
     assert.match(elements.msg.textContent, /接続先/);
@@ -91,9 +95,11 @@ test('設定画面へ戻ると送信履歴の有無が反映され、編集途�
 test('端末保存がオフの間は選択欄を無効にし、選択済みの親フォルダを保持する', async () => {
   const { elements, requests } = await loadOptions({ settings: { localEnabled: false } });
   assert.equal(elements.localDirectory.disabled, true);
+  assert.equal(elements.chooseLocalFolder.hidden, true);
   elements.localEnabled.checked = true;
   await elements.localEnabled.onchange();
   assert.equal(elements.localDirectory.disabled, false);
+  assert.equal(elements.chooseLocalFolder.hidden, false);
   assert.equal(elements.localFolderName.textContent, 'Test');
   assert.equal(elements.allowLocalFolder.hidden, false);
   elements.localEnabled.checked = false;
@@ -104,14 +110,33 @@ test('端末保存がオフの間は選択欄を無効にし、選択済みの�
   assert.deepEqual(requests, []);
 });
 
+test('保存先の切り替えではダイアログを開かず、フォルダを選ぶ操作でだけ開く', async () => {
+  const { elements, pickerCalls, save, folder } = await loadOptions({ permission: 'granted' });
+  const original = folder();
+  for (const value of ['downloads', 'selected']) {
+    elements.localDirectory.value = value;
+    await elements.localDirectory.onchange();
+    assert.equal(elements.localFolderName.hidden, false);
+    assert.equal(elements.localFolderName.textContent, original.name);
+    assert.equal(elements.localDirectory.disabled, false);
+  }
+  assert.equal(pickerCalls.length, 0);
+  await elements.chooseLocalFolder.onclick();
+  assert.equal(pickerCalls.length, 1);
+  assert.equal(pickerCalls[0].startIn, original);
+  assert.equal(elements.localFolderName.textContent, '変更後');
+  assert.equal(folder(), original);
+  await save();
+  assert.equal(folder().name, '変更後');
+});
+
 for (const localDirectory of ['downloads', 'selected']) {
   test(localDirectory + '：フォルダ選択をキャンセルすると保存先が元に戻る', async () => {
     const { elements, folder, save, data } = await loadOptions({
       settings: { localDirectory }, cancelPicker: true, permission: 'granted',
     });
     const original = folder();
-    elements.localDirectory.value = 'choose';
-    await elements.localDirectory.onchange();
+    await elements.chooseLocalFolder.onclick();
     assert.equal(elements.localDirectory.value, localDirectory);
     assert.equal(elements.msg.textContent, undefined);
     await save();
