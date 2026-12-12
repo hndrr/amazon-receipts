@@ -148,12 +148,11 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 [amazon-freee-bookkeeping](.agents/skills/amazon-freee-bookkeeping/SKILL.md) は、Amazonの領収書や適格請求書をfreeeの既存取引と照合するスキルです。\
 添付前に、事業所・取引・証憑の対応を一覧で確認できます。
 
-Node.js 22.20 以降を用意し、このリポジトリを読み取れる環境で次のコマンドを実行します。\
-表示された一覧から、スキルを使うエージェントを選んでください。
-
 ```sh
 npx skills add hndrr/amazon-receipts --skill amazon-freee-bookkeeping -g
 ```
+
+コマンドを実行したら、スキルを使うエージェントを選んでください。
 
 `-g` を付けると、複数のプロジェクトで使えます。\
 現在のプロジェクトだけで使う場合は `-g` を外してください。
