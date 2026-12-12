@@ -19,15 +19,24 @@
       <h2 id="localHeading">端末への保存</h2>
       <label class="destination"><input type="checkbox" id="localEnabled"> PDFを端末に保存する</label>
       <input type="hidden" id="localDirectory" value="downloads">
-      <div class="local-parent">
-        <span>親フォルダ: <strong id="localFolderName">Chromeのダウンロード先</strong></span>
-        <span id="localFolderStatus" class="connection-status" role="status" hidden></span>
-        <button type="button" id="allowLocalFolder" class="arx-primary" hidden>アクセスを許可</button>
-        <button type="button" id="chooseLocalFolder">変更</button>
-        <button type="button" id="resetLocalFolder" hidden>標準に戻す</button>
+      <div id="localSettings" hidden>
+        <div class="local-parent">
+          <span>親フォルダ　<strong id="localFolderName">Chromeのダウンロード先</strong></span>
+          <details id="changeFolder">
+            <summary>変更</summary>
+            <div class="folder-actions">
+              <button type="button" id="chooseLocalFolder">フォルダを選ぶ</button>
+              <button type="button" id="resetLocalFolder" class="text-action" hidden>標準に戻す</button>
+            </div>
+          </details>
+        </div>
+        <div class="local-permission">
+          <span id="localFolderStatus" class="connection-status" role="status" hidden></span>
+          <button type="button" id="allowLocalFolder" hidden>アクセスを許可</button>
+        </div>
+        <p class="note">この中の <code class="inline">amazon_receipts_年</code> に保存します。</p>
+        <p id="localFolderNote" class="note"></p>
       </div>
-      <p class="note">この親フォルダの中の <code class="inline">amazon_receipts_年</code> に保存します。「書類」内などのフォルダを選べます。</p>
-      <p id="localFolderNote" class="note"></p>
     </section>
     <section aria-labelledby="cloudHeading" class="cloud-info">
       <h2 id="cloudHeading">クラウドへの保存（任意）</h2>
@@ -57,8 +66,8 @@
       </details>
       <label class="consent"><input type="checkbox" id="googleConsent">送信内容を確認し、Google Driveへの接続に同意します。</label>
       <div class="connection-actions">
-        <button type="button" id="connectGoogle" class="arx-primary">Google に接続</button>
-        <button type="button" id="disconnectGoogle" hidden>接続を解除</button>
+        <button type="button" id="connectGoogle">Google に接続</button>
+        <button type="button" id="disconnectGoogle" class="text-action" hidden>接続を解除</button>
       </div>
       <p id="googleConnectionNote" class="note" role="status"></p>
       <a class="note" id="googleManual" href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer" hidden>Google アカウントで連携を解除する</a>
@@ -80,8 +89,8 @@
       </details>
       <label class="consent"><input type="checkbox" id="freeeConsent">送信内容を確認し、freeeへの接続に同意します。</label>
       <div class="connection-actions">
-        <button type="button" id="connectFreee" class="arx-primary">freee に接続</button>
-        <button type="button" id="disconnectFreee" hidden>接続を解除</button>
+        <button type="button" id="connectFreee">freee に接続</button>
+        <button type="button" id="disconnectFreee" class="text-action" hidden>接続を解除</button>
       </div>
       <p id="freeeConnectionNote" class="note" role="status"></p>
       <a class="note" id="freeeManual" href="https://app.secure.freee.co.jp/" target="_blank" rel="noopener noreferrer" hidden>freeeアプリストアの「マイアプリ」で連携を解除する</a>

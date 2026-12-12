@@ -84,6 +84,38 @@ test('設定画面へ戻ると送信履歴の有無が反映され、編集途�
   }
 });
 
+test('端末保存がオフの間はフォルダ操作を隠し、選択済みの親フォルダを保持する', async () => {
+  const { elements, requests } = await loadOptions({ settings: { localEnabled: false } });
+  assert.equal(elements.localSettings.hidden, true);
+  elements.localEnabled.checked = true;
+  await elements.localEnabled.onchange();
+  assert.equal(elements.localSettings.hidden, false);
+  assert.equal(elements.localFolderName.textContent, 'Test');
+  elements.changeFolder.open = true;
+  elements.localEnabled.checked = false;
+  await elements.localEnabled.onchange();
+  assert.equal(elements.changeFolder.open, false);
+  assert.equal(elements.localDirectory.value, 'selected');
+  assert.deepEqual(requests, []);
+});
+
+test('自動認証待ちも連携済みと表示し、ほかのタブで再認証が必要になったら反映する', async () => {
+  const { state, elements, listeners } = await loadOptions();
+  state.google = { binding: 'google', state: 'silent' };
+  await listeners.focus();
+  assert.equal(elements.googleStatus.textContent, '連携済み');
+  elements.driveEnabled.checked = true;
+  state.google.state = 'connected';
+  await listeners.focus();
+  assert.equal(elements.googleStatus.textContent, '連携済み');
+  assert.equal(elements.driveEnabled.checked, true);
+  state.google.state = 'needs-auth';
+  await listeners.focus();
+  assert.equal(elements.googleStatus.textContent, '再接続が必要');
+  assert.equal(elements.driveEnabled.disabled, true);
+  assert.equal(elements.driveEnabled.checked, false);
+});
+
 test('親フォルダの再許可はユーザー操作時に求め、許可済みなら再度求めない', async () => {
   const { elements, requests, save } = await loadOptions();
   assert.equal(elements.localFolderStatus.textContent, '許可が必要');

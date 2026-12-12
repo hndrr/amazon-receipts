@@ -28,7 +28,7 @@ function renderConnections() {
     const info = connections?.[provider];
     const state = info?.state || 'unavailable';
     const badge = $(provider + 'Status');
-    badge.textContent = { connected: '接続済み', silent: '保存時に接続', 'needs-auth': '再接続が必要',
+    badge.textContent = { connected: '連携済み', silent: '連携済み', 'needs-auth': '再接続が必要',
       disconnected: '未接続', unavailable: '利用不可' }[state];
     badge.dataset.state = state;
     $(provider + 'Destination').textContent = info?.destination || '';
@@ -107,6 +107,11 @@ async function save() {
 }
 
 async function renderLocalFolder() {
+  $('localSettings').hidden = !$('localEnabled').checked;
+  if ($('localSettings').hidden) {
+    $('changeFolder').open = false;
+    return;
+  }
   const custom = $('localDirectory').value === 'selected';
   const folder = selectedFolder;
   const badge = $('localFolderStatus');
@@ -143,6 +148,7 @@ async function ensureLocalPermission() {
   }
 }
 
+$('localEnabled').onchange = renderLocalFolder;
 $('allowLocalFolder').onclick = async () => {
   try { await ensureLocalPermission(); msg('親フォルダに書き込めるようになりました。'); }
   catch (e) { msg(e.message, true); }
@@ -151,12 +157,14 @@ $('chooseLocalFolder').onclick = async () => {
   try {
     selectedFolder = await window.showDirectoryPicker({ id: 'amazon-receipts-parent', mode: 'readwrite', startIn: selectedFolder || 'documents' });
     $('localDirectory').value = 'selected';
+    $('changeFolder').open = false;
     await renderLocalFolder();
     msg('親フォルダを選びました。「設定を保存」で反映します。');
   } catch (e) { if (e.name !== 'AbortError') msg('フォルダを選べませんでした。' + e.message, true); }
 };
 $('resetLocalFolder').onclick = () => {
   $('localDirectory').value = 'downloads';
+  $('changeFolder').open = false;
   selectedFolder = undefined;
   renderLocalFolder();
   msg('標準の保存先を選びました。「設定を保存」で反映します。');
@@ -246,13 +254,18 @@ $('disconnectFreee').onclick = () => disconnect('freee');
 window.addEventListener('focus', async () => {
   await renderLocalFolder();
   if (busy || !connections) return;
-  // 接続設定の入力途中でも、送信履歴のボタンだけ最新にする。
+  // 別タブで再認証が必要になった場合も、編集中の入力や保存先を上書きしない。
   const current = connections;
   try {
-    const { hasHistory } = await call('connection-status');
-    if (current !== connections) return;
-    current.hasHistory = hasHistory;
-    $('clearHistory').disabled = busy || !hasHistory;
+    const next = await call('connection-status');
+    if (busy || current !== connections) return;
+    for (const provider of Object.keys(names)) {
+      const info = next[provider];
+      if (info.binding !== current[provider].binding) destination(provider).checked = false;
+      if (info.state !== current[provider].state) displayNote(provider, '');
+    }
+    connections = next;
+    renderConnections();
   } catch (e) { msg(e.message, true); }
 });
 load().catch(e => msg(e.message, true));
