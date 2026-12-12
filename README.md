@@ -89,7 +89,8 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 
 1. Google Cloud でプロジェクトを作り、Google Drive API を有効にする
 2. 「OAuth クライアント ID」を種類「ウェブ アプリケーション」で作り、承認済みのリダイレクト URI に上のURLを入れる
-3. 「Google Driveの接続設定」にクライアントIDを入れて「Google に接続」
+3. 「Google Driveの接続設定」にクライアントIDを入れて「Google に接続」を押す
+4. 「Google Driveに保存する」をオンにして「設定を保存」を押す
 
 - 送り先は `<フォルダ名>/<年>/<月>/` です（初期値は `Amazon領収書`）。
 - 権限を「この拡張で作ったファイルだけ」（drive.file）にしているので、もとからあるフォルダには入れられません。
@@ -98,7 +99,8 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 **freee**
 
 1. freee アプリストアの開発者ページでアプリを作り、コールバックURLに上のURLを入れ、ファイルボックスの書き込みを許可する
-2. 「freeeの接続設定」に Client ID と Client Secret を入れて「freee に接続」し、事業所を選んで「設定を保存」
+2. 「freeeの接続設定」に Client ID と Client Secret を入れて「freee に接続」を押す
+3. 「freeeのファイルボックスに保存する」をオンにし、送信先の事業所を選んで「設定を保存」を押す
 
 - 日付・金額・取引先（Amazon）・種類（領収書か適格請求書）を付けて送ります。
 - 請求書には発行日を付けません（ファイル名の日付は注文日のため）。
@@ -107,9 +109,7 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 - 一度送ったファイルは送りません。
 - freee のプランによってはファイルボックスに入れられる数に上限があります（スターターは月5件）。
 
-送れなかったときはパネルに理由が出ます。
-
-ダウンロードフォルダをオフにしていて、Drive にも freee にも入らなかったときは「保存できなかったもの」に出ます。
+端末への書き込みに失敗しても、オンにしたGoogle Drive・freeeへの送信は続きます。パネルで保存できた場所と、失敗した保存先ごとの理由を確認できます。
 
 ## 電子帳簿保存法について
 
@@ -127,9 +127,7 @@ https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
 
 ## 開発
 
-開発環境は macOS です。
-
-テストの実行方法と配布用 ZIP の作成手順は [開発ドキュメント](docs/development.md) を参照してください。
+macOS 上で Node.js を使って開発・テストしています。テストの実行方法と配布用 ZIP の作成手順は [開発ドキュメント](docs/development.md) にまとめています。
 
 ## 免責事項
 
