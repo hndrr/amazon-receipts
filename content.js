@@ -374,8 +374,8 @@
           if (!o.items.length) o.items = [];
           if (r.styles) cssLoads.push(...addStyles(view, r.styles));
           box.innerHTML = `<div class="arx-label"></div>${r.html}`;
-          // ファイル名とCSVでは、明記された0円も優先し、読めない場合だけ注文合計を使う。
-          o.billed = receiptCharge(box.innerText) ?? r.orderTotal;
+          // ファイル名とCSVは従来どおり、最初に読めた「ご請求額」を0円でも優先する。
+          o.billed = firstReceiptCharge(box.innerText) ?? r.orderTotal;
           box.firstChild.textContent = `${o.date}　${o.id}　${r.kind}${r.kind === '領収書' ? '' : '（領収書ページが見つからず）'}`;
         } catch (e) {
           box.firstChild.textContent = `${o.id}　${e.message}`;
@@ -399,12 +399,26 @@
     setBusy(false);
   }
 
-  // 表示された本文に「ご請求額」が一つだけあり、円単位の整数と確認できる場合に限る。
-  function receiptCharge(body) {
+  function chargeAfterLabel(value) {
+    const price = value.match(/^\s*[:：]?\s*[￥¥]\s*(0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?=\s|円|$)/);
+    return price ? Number(price[1].replace(/,/g, '')) : null;
+  }
+
+  function firstReceiptCharge(body) {
+    const parts = body.split('ご請求額');
+    for (let i = 1; i < parts.length; i++) {
+      if (/(?:前回|次回|前月|翌月|来月|毎月)$/.test(parts[i - 1])) continue;
+      const amount = chargeAfterLabel(parts[i]);
+      if (amount !== null) return amount;
+    }
+    return null;
+  }
+
+  // freeeへの入力は、独立した「ご請求額」が一つだけある場合に限る。
+  function freeeReceiptCharge(body) {
     const parts = body.split('ご請求額');
     if (parts.length !== 2 || !/\s$/.test(parts[0])) return null;
-    const price = parts[1].match(/^\s*[:：]?\s*[￥¥]\s*(0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?=\s|円|$)/);
-    return price ? Number(price[1].replace(/,/g, '')) : null;
+    return chargeAfterLabel(parts[1]);
   }
 
   // 印刷対象の見出しと本文を確認する。注文詳細のリンクやファイル名は根拠にしない。
@@ -415,7 +429,7 @@
     const ids = new Set(body.match(ORDER_ID));
     if (ids.size !== 1 || !ids.has(orderId)) return;
 
-    return { documentType: 'receipt', amount: receiptCharge(body) };
+    return { documentType: 'receipt', amount: freeeReceiptCharge(body) };
   }
 
   async function savePdfs(view, targets, btn) {

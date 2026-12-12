@@ -8,13 +8,13 @@ const content = readFileSync(new URL('../content.js', import.meta.url), 'utf8');
 const id = '000-0000000-0000001';
 
 // 注文1件を用意し、パネルの操作から実際の送信フォームまで通す。
-async function saveOrder(summary, { exportCsv = false, invoiceCount = 0, heading = '領収書' } = {}) {
+async function saveOrder(summary, { exportCsv, invoiceCount = 0, heading = '領収書', h1Count = 1 } = {}) {
   const { cloud, calls } = await loadConnected({
     settings: { freeeEnabled: true, freeeCompanyId: '123' },
     store: { freeeToken: { accessToken: 'token', expiresAt: Date.now() + 3600000 } },
     routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', body: { receipt: { id: 1 } } }],
   });
-  const pageText = `${heading} ${id} ${summary}`;
+  const pageText = `${heading}\n注文日 2025年3月14日\n${id}\n${summary}`;
   const buttons = new Map();
   const boxes = [];
   let csv, downloaded;
@@ -37,7 +37,9 @@ async function saveOrder(summary, { exportCsv = false, invoiceCount = 0, heading
     get innerText() { return this.dataset.id ? this.firstChild.innerText + '\n' + pageText : undefined; },
     querySelectorAll(selector) {
       if (selector === '.arx-receipt') return boxes;
-      if (this.dataset.id && selector.startsWith('h1')) return [{ innerText: heading }];
+      if (this.dataset.id && selector.split(/,\s*/).includes('h1')) {
+        return Array.from({ length: h1Count }, () => ({ innerText: heading }));
+      }
       return [];
     },
   });
@@ -70,6 +72,7 @@ async function saveOrder(summary, { exportCsv = false, invoiceCount = 0, heading
   });
   await buttons.get('読み込み').click();
   if (exportCsv) {
+    if (exportCsv === 'afterPreview') await buttons.get('領収書を表示').click();
     await buttons.get('CSV').click();
     assert.equal(messages.length, 0);
     assert.equal(calls.length, 0);
@@ -99,9 +102,20 @@ test('請求書類は適格と決めつけず複数のPDFにだけ連番を付�
 });
 
 test('クラウド保存を有効にしてもCSVは端末にだけ出力する', async () => {
-  const csv = await saveOrder('', { exportCsv: true });
+  const csv = await saveOrder('', { exportCsv: 'beforePreview' });
   assert.match(csv, /^"注文日","注文番号","種別","合計"/);
   assert.ok(csv.includes(`"20250314","${id}","デジタル以外","9999"`));
+});
+
+test('印刷用の領収書では見出しと注文番号を照合し、「ご請求額」の次行を読む', async () => {
+  const summary = '注文概要\n注文合計：\n￥2,000\nご請求額：\n￥1,234\nお届け済み';
+  const [saved] = await saveOrder(summary);
+  assert.deepEqual(saved.fields, { document_type: 'receipt', receipt_metadatum_amount: '1234' });
+  assert.equal(saved.filename, `amazon_receipts_2025/20250314_Amazon_${id}_1234.pdf`);
+  for (const h1Count of [0, 2]) {
+    const [ambiguous] = await saveOrder(summary, { h1Count });
+    assert.deepEqual(ambiguous.fields, {});
+  }
 });
 
 for (const [label, summary, amount, charge] of [
@@ -112,12 +126,29 @@ for (const [label, summary, amount, charge] of [
   ['注文合計だけ', '注文合計：￥1,500', 1500],
   ['この注文の合計だけ', 'この注文の合計 ¥2,500', 2500],
   ['注文一覧の合計だけ', '商品名', 9999],
-  ['ご請求額が複数', 'ご請求額 ￥500 ご請求額 ￥300', 9999],
 ]) {
   test(`領収書の金額は明記されたご請求額だけをfreeeに送る：${label}`, async () => {
     const fields = { document_type: 'receipt' };
     if (charge !== undefined) fields.receipt_metadatum_amount = String(charge);
     assert.deepEqual(await saveOrder(summary), [{ filename: `amazon_receipts_2025/20250314_Amazon_${id}_${amount}.pdf`, fields }]);
+  });
+}
+
+for (const [label, summary, expected] of [
+  ['同額の繰り返し', 'ご請求額 ￥700 ご請求額 ￥700', 700],
+  ['異なる金額の併記', 'ご請求額 ￥700 ご請求額 ￥300', 700],
+  ['直前に空白なし', '注文概要：ご請求額：￥700', 700],
+  ['前の金額に連続', 'ポイント利用 -￥300ご請求額 ￥700', 700],
+  ['先頭が0円', 'ご請求額 ￥0 ご請求額 ￥300', 0],
+  ['次回分の後に今回分', '次回ご請求額 ￥200 ご請求額 ￥700', 700],
+]) {
+  test(`ファイル名とCSVは最初の請求額を使い、freeeの金額欄は指定しない：${label}`, async () => {
+    const body = '注文合計 ￥1,000 ' + summary;
+    const [saved] = await saveOrder(body);
+    assert.equal(saved.filename, `amazon_receipts_2025/20250314_Amazon_${id}_${expected}.pdf`);
+    assert.deepEqual(saved.fields, { document_type: 'receipt' });
+    const csv = await saveOrder(body, { exportCsv: 'afterPreview' });
+    assert.ok(csv.includes(`"デジタル以外","9999","${expected}"`));
   });
 }
 
