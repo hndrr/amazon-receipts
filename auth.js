@@ -28,6 +28,7 @@ const FREEE_BASE = 'https://accounts.secure.freee.co.jp/public_api/';
 
 // 回線障害やサービス側の一時エラーで、確認済みの接続を失わないようにする。
 class CloudUnavailable extends Error {}
+class ReauthorizationRequired extends Error {}
 
 async function cloudFetch(url, init) {
   let res;
@@ -48,16 +49,26 @@ async function requirePermission(provider) {
   }
 }
 
+// 再接続時は未使用のスロットに保存し、暗号化した接続情報と一緒に参照先を切り替える。
+const tokenKey = (provider, auth) => provider + (auth?.alternate ? 'TokenAlt' : 'Token');
+
 async function sessionToken(provider, auth) {
-  const name = provider + 'Token';
+  const name = tokenKey(provider, auth);
   const t = (await chrome.storage.session.get(name))[name];
   return auth?.binding && auth.binding === t?.binding ? t : null;
+}
+
+async function forgetRejectedToken(provider, token) {
+  const auth = await readPrivate(provider + 'Auth');
+  if ((await sessionToken(provider, auth))?.accessToken === token) {
+    await chrome.storage.session.remove(tokenKey(provider, auth));
+  }
 }
 
 async function cacheToken(provider, auth, reply) {
   const lifetime = Number(reply.expires_in);
   if (!reply.access_token || !Number.isFinite(lifetime) || lifetime <= 0) throw new Error(reauth);
-  await chrome.storage.session.set({ [provider + 'Token']: {
+  await chrome.storage.session.set({ [tokenKey(provider, auth)]: {
     binding: auth.binding, accessToken: reply.access_token, expiresAt: Date.now() + lifetime * 1000,
   } });
   return reply.access_token;
@@ -97,13 +108,22 @@ async function oauthResponse(url, interactive, fragment) {
   try {
     redirect = new URL(await chrome.identity.launchWebAuthFlow({ url: url.href, interactive }));
   } catch {
-    throw new Error(interactive ? '認証を完了できませんでした。' : reauth);
+    throw new Error(interactive ? '認証を完了できませんでした。' :
+      '自動認証に失敗しました。もう一度保存し、失敗が続く場合は' + reauth);
   }
   const p = fragment ? new URLSearchParams(redirect.hash.slice(1)) : redirect.searchParams;
+  const field = fragment ? 'access_token' : 'code';
   if (redirect.origin + redirect.pathname !== callback || redirect.username || redirect.password ||
       (fragment ? redirect.search : redirect.hash) ||
-      p.getAll(fragment ? 'access_token' : 'code').length !== 1 ||
-      p.getAll('state').length !== 1 || p.get('state') !== state || p.has('error')) {
+      p.getAll('state').length !== 1 || p.get('state') !== state) {
+    throw new Error('認証の応答が正しくありません。' + reauth);
+  }
+  if (!interactive && !p.has(field) && p.getAll('error').length === 1 &&
+      ['login_required', 'consent_required', 'interaction_required', 'account_selection_required',
+        'access_denied', 'invalid_grant'].includes(p.get('error'))) {
+    throw new ReauthorizationRequired(reauth);
+  }
+  if (p.has('error') || p.getAll(field).length !== 1) {
     throw new Error('認証の応答が正しくありません。' + reauth);
   }
   return p;
@@ -134,11 +154,12 @@ async function googleToken() {
   // 無人で別アカウントに切り替えない。保存操作から対話認証は開かない。
   try {
     const grant = await googleGrant(auth.clientId, false);
-    if (grant.accountId !== auth.accountId) throw new Error('Googleアカウントが変わりました。' + reauth);
+    if (grant.accountId !== auth.accountId) throw new ReauthorizationRequired('Googleアカウントが変わりました。' + reauth);
     return await cacheToken('google', auth, grant.reply);
   } catch (e) {
-    if (e instanceof CloudUnavailable) throw e;
-    await writePrivate('googleAuth', { ...auth, needsAuth: true }, { driveEnabled: false });
+    if (e instanceof ReauthorizationRequired) {
+      await writePrivate('googleAuth', { ...auth, needsAuth: true }, { driveEnabled: false });
+    }
     throw e;
   }
 }
@@ -173,8 +194,9 @@ async function connectFreee(auth) {
   auth.companyId = companyId;
   auth.refreshToken = reply.refresh_token;
   // 事業所名は表示用。送信時に使用するIDは認可応答だけから取得する。
-  const { companies } = await freeeApi('/api/1/companies', {}, reply.access_token);
-  const company = companies?.find(c => String(c.id) === companyId);
+  const response = await freeeApi('/api/1/companies', {}, reply.access_token);
+  const info = await response.json().catch(() => null);
+  const company = Array.isArray(info?.companies) && info.companies.find(c => String(c.id) === companyId);
   if (!company) throw new Error('認可した事業所を確認できません。' + reauth);
   auth.companyName = company.display_name || company.name || '';
   return reply;
@@ -196,7 +218,7 @@ async function connectCloud(provider, input) {
 async function authorizeCloud(provider, input, old) {
   const clientId = input.clientId?.trim() || old?.clientId;
   if (!clientId) throw new Error('クライアントIDを入力してください。');
-  const auth = { clientId, binding: randomString(16) };
+  const auth = { clientId, binding: randomString(16), alternate: !!old?.binding && !old.alternate };
   let reply;
   if (provider === 'freee') {
     auth.secret = input.secret?.trim() || (clientId === old?.clientId && old.secret);
@@ -209,8 +231,14 @@ async function authorizeCloud(provider, input, old) {
     reply = grant.reply;
   }
   // 新規接続・再接続とも、送信先を表示し「設定を保存」するまでは送信しない。
-  await writePrivate(provider + 'Auth', auth, { [enabledKey(provider)]: false });
   await cacheToken(provider, auth, reply);
+  try {
+    await writePrivate(provider + 'Auth', auth, { [enabledKey(provider)]: false });
+  } catch (error) {
+    await chrome.storage.session.remove(tokenKey(provider, auth));
+    throw error;
+  }
+  if (old?.binding) await chrome.storage.session.remove(tokenKey(provider, old)).catch(() => {});
 }
 
 function freeeToken(companyId) {
@@ -266,7 +294,7 @@ async function disconnectCloud(provider) {
       revoked = results.every(r => r.status === 'fulfilled' && r.value);
     }
   } catch { /* 通信不可でも端末の資格情報は消せるようにする。 */ }
-  await chrome.storage.session.remove(provider + 'Token');
+  await chrome.storage.session.remove([provider + 'Token', provider + 'TokenAlt']);
   await chrome.storage.local.remove(name);
   await chrome.permissions.remove(CLOUD_HOSTS[provider]).catch(() => {});
   return { revoked };

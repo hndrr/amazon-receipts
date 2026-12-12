@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { loadCloud, loadConnected, pdf, REDIRECT } from './load-cloud.mjs';
 
@@ -68,7 +69,81 @@ test('Google：認証キャンセル時に対話画面を勝手に開かず、�
   assert.equal((await cloud.readPrivate('googleAuth')).accountId, 'account1');
 });
 
+test('Google：認証画面の一時的な障害では接続を維持し、次回に再試行', async () => {
+  let attempts = 0;
+  const { cloud, data, calls } = await loadConnected({
+    settings: { driveEnabled: true, googleClientId: 'g' }, routes: [about],
+    authFlow(url) {
+      if (++attempts === 1) throw new Error('offline');
+      return authFlow(url);
+    },
+  });
+  const result = await cloud.sendToCloud(pdf(), invoice);
+  assert.equal(result.errors.length, 1);
+  assert.equal(calls.length, 0);
+  assert.equal(data.driveEnabled, true);
+  assert.equal((await cloud.connectionStatus()).google.state, 'silent');
+  assert.equal(await cloud.googleToken(), 'google-access');
+});
+
+test('Google：stateを検証できた再認証要求では保存をオフにする', async () => {
+  const { cloud, data } = await loadConnected({
+    settings: { driveEnabled: true, googleClientId: 'g' },
+    authFlow: url => REDIRECT + '#error=login_required&state=' + url.searchParams.get('state'),
+  });
+  await assert.rejects(cloud.googleToken(), /再接続/);
+  assert.equal(data.driveEnabled, false);
+  assert.equal((await cloud.connectionStatus()).google.state, 'needs-auth');
+});
+
+test('Google：偽の再認証要求で保存設定を変更しない', async () => {
+  const { cloud, data, calls } = await loadConnected({
+    settings: { driveEnabled: true, googleClientId: 'g' },
+    authFlow: () => REDIRECT + '#error=login_required&state=wrong',
+  });
+  await assert.rejects(cloud.googleToken(), /応答が正しくありません/);
+  assert.equal(data.driveEnabled, true);
+  assert.equal(calls.length, 0);
+});
+
+test('freee：事業所照合の応答が壊れているときは接続を切り替えない', async () => {
+  const { cloud, data, session } = await loadConnected({
+    settings: { freeeEnabled: true }, store: { freeeToken: { accessToken: 'old', expiresAt: later() } },
+    authFlow, routes: [freeeToken, { ...companies, body: '{"companies":' }],
+  });
+  await assert.rejects(cloud.connectCloud('freee', freee), /事業所/);
+  assert.equal(session.freeeToken.accessToken, 'old');
+  assert.equal(data.freeeEnabled, true);
+});
+
+test('Google：再接続の完了後は新しいトークンだけを使い、解除時に削除する', async () => {
+  const { cloud, session, data, flows } = await loadConnected({
+    settings: { driveEnabled: true }, store: { googleToken: { accessToken: 'old', expiresAt: later() } },
+    authFlow, routes: [about, { match: 'https://oauth2.googleapis.com/revoke', method: 'POST' }],
+  });
+  await cloud.connectCloud('google', google);
+  assert.equal(data.driveEnabled, false);
+  assert.equal(Object.keys(session).length, 1);
+  assert.equal(await cloud.googleToken(), 'google-access');
+  assert.equal((await cloud.disconnectCloud('google')).revoked, true);
+  assert.equal(flows.length, 1);
+  assert.deepEqual(session, {});
+});
+
 for (const provider of ['google', 'freee']) {
+  for (const area of ['session', 'local']) {
+    test(provider + '：再接続で' + area + 'の保存に失敗しても旧接続とトークンは維持', async () => {
+      const token = { accessToken: 'old', expiresAt: later() };
+      const { cloud, session, data } = await loadConnected({
+        settings: { driveEnabled: true, freeeEnabled: true },
+        store: { googleToken: token, freeeToken: token }, authFlow, routes: [about, freeeToken, companies],
+      });
+      const before = structuredClone({ session, data });
+      cloud.chrome.storage[area].set = async () => { throw new Error('書き込み失敗'); };
+      await assert.rejects(cloud.connectCloud(provider, freee), /書き込み失敗/);
+      assert.deepEqual({ session, data }, before);
+    });
+  }
   test(provider + '：state違い、別のリダイレクト先、未同意、権限なしを拒否', async () => {
     for (const modify of [value => value.replace(/state=.+$/, 'state=wrong'), value => value.replace(REDIRECT, REDIRECT + 'other'),
       value => value.replace(REDIRECT, 'https://example.org/'), value => value + '&state=extra',
@@ -99,8 +174,17 @@ test('ダウンロード中に接続先が変わった場合、新しい送信�
 });
 
 test('freee：PKCE・事業所を検証し送信先をトークンの事業所に固定', async () => {
-  const { cloud, data, calls, session, flows } = loadCloud({ authFlow, routes: [
-    freeeToken, companies, { match: 'https://api.freee.co.jp/api/1/receipts', body: { receipt: { id: 9 } } },
+  let challenge;
+  const exchange = { ...freeeToken, body: (_url, init) => {
+    const expected = createHash('sha256').update(init.body.get('code_verifier')).digest('base64url');
+    assert.equal(challenge, expected);
+    return freeeToken.body;
+  } };
+  const { cloud, data, calls, session, flows } = loadCloud({ authFlow(url) {
+    challenge = url.searchParams.get('code_challenge');
+    return authFlow(url);
+  }, routes: [
+    exchange, companies, { match: 'https://api.freee.co.jp/api/1/receipts', body: { receipt: { id: 9 } } },
   ] });
   await cloud.connectCloud('freee', freee);
   const params = new URL(flows[0].url).searchParams;
@@ -109,7 +193,7 @@ test('freee：PKCE・事業所を検証し送信先をトークンの事業所�
   assert.equal(body.get('grant_type'), 'authorization_code');
   assert.equal(body.get('code'), 'abc');
   assert.equal(body.get('redirect_uri'), REDIRECT);
-  assert.equal(await cloud.sha256b64url(body.get('code_verifier')), params.get('code_challenge'));
+  assert.match(body.get('code_verifier'), /^[\w-]{43,128}$/);
   const status = await cloud.connectionStatus();
   assert.match(status.freee.destination, /テスト.*123/);
   assert.doesNotMatch(JSON.stringify([data, status]), /freee-access|freee-refresh|client-secret|client-id/);

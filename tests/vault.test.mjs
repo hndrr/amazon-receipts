@@ -11,6 +11,77 @@ const legacy = {
   freeeSent: { ['123/' + receipt]: 100 },
 };
 
+function limitStorage(env, bytes) {
+  const local = env.cloud.chrome.storage.local;
+  const set = local.set;
+  local.set = async patch => {
+    if (Buffer.byteLength(JSON.stringify({ ...env.data, ...patch })) > bytes) throw new Error('QUOTA_BYTES quota exceeded');
+    await set(patch);
+  };
+}
+
+test('旧履歴が容量上限に近くても、履歴を引き継ぎ、以後の送信も記録できる', async () => {
+  const history = Object.fromEntries(Array.from({ length: 45000 }, (_, i) =>
+    ['123/' + receipt.replace('250-1234567', '250-' + String(i).padStart(7, '0')), i + 1]));
+  const env = loadCloud({ store: { ...legacy, freeeSent: history } });
+  const quota = Buffer.byteLength(JSON.stringify(env.data)) + 100;
+  limitStorage(env, quota);
+  await env.cloud.vaultReady();
+  const result = await env.cloud.readPrivate('sentHistory');
+  assert.deepEqual(structuredClone(result), history);
+  assert.doesNotMatch(JSON.stringify(env.data), /old-|Amazon_/);
+  await env.cloud.writePrivate('sentHistory', { ...result, another: true });
+  assert.equal((await env.cloud.readPrivate('sentHistory')).another, true);
+  assert.deepEqual([...env.keys.keys()], ['aes']);
+});
+
+test('容量不足時は一時退避した暗号文を検証してから置換し、中断後も復旧する', async () => {
+  const env = loadCloud({ store: { ...legacy, freeeSent: { ['123/' + receipt + 'x'.repeat(4000)]: 123 } } });
+  limitStorage(env, 7500);
+  const local = env.cloud.chrome.storage.local;
+  const set = local.set;
+  local.set = async patch => {
+    await set(patch);
+    if (patch.freeeSent === null) {
+      if (env.data.sentHistory) env.data.sentHistory.data = 'corrupt';
+      throw new Error('中断');
+    }
+  };
+  await assert.rejects(env.cloud.vaultReady(), /中断/);
+  assert.equal(env.data.freeeSent, null);
+  assert.doesNotMatch(JSON.stringify([...env.keys.values()]), /Amazon_|old-secret/);
+  const next = loadCloud({ store: env.data, keys: env.keys });
+  limitStorage(next, 7500);
+  await next.cloud.vaultReady();
+  assert.deepEqual(Object.values(await next.cloud.readPrivate('sentHistory')), [123]);
+  assert.equal(next.data.freeeSent, undefined);
+  assert.equal((await next.cloud.readPrivate('freeeAuth')).secret, 'old-secret');
+  assert.deepEqual([...next.keys.keys()], ['aes']);
+});
+
+test('容量不足時の一時退避に失敗したら旧履歴を残す', async () => {
+  const env = loadCloud({ store: legacy });
+  const storage = env.cloud.chrome.storage.local;
+  const set = storage.set;
+  storage.set = async patch => {
+    if (patch.sentHistory) throw new Error('QUOTA_BYTES quota exceeded');
+    await set(patch);
+  };
+  const original = env.cloud.keyStore;
+  env.cloud.keyStore = async operation => {
+    const result = await original(operation);
+    if (result === 'migrating-history') env.keys.get(result).data = 'broken';
+    return result;
+  };
+  await assert.rejects(env.cloud.vaultReady(), /復号/);
+  assert.deepEqual(env.data.freeeSent, legacy.freeeSent);
+  assert.equal(env.data.googleClientId, legacy.googleClientId);
+  const next = loadCloud({ store: env.data, keys: env.keys });
+  await next.cloud.vaultReady();
+  assert.deepEqual([...next.keys.keys()], ['aes']);
+  assert.equal((await next.cloud.readPrivate('sentHistory'))['123/' + receipt], 100);
+});
+
 test('旧設定がない場合も初回だけ旧版のホスト権限を返し、次の起動では権限を維持', async () => {
   const first = loadCloud();
   const removed = [];
@@ -126,7 +197,11 @@ test('保存の検証失敗や削除中断時には原本を保持し、次の�
   assert.equal(data.freeeClientSecret, legacy.freeeClientSecret);
   assert.equal(data.freeeEnabled, false);
   storage.set = set;
-  storage.remove = async () => { throw new Error('中断'); };
+  const remove = storage.remove;
+  storage.remove = async names => {
+    if (names.includes('freeeSent')) throw new Error('中断');
+    await remove(names);
+  };
   await assert.rejects(cloud.vaultReady(), /中断/);
   assert.equal(data.googleClientId, legacy.googleClientId);
   const next = loadCloud({ store: data, keys });

@@ -70,6 +70,23 @@ function setupPdf(cmd) {
   return { ...bg, save };
 }
 
+test('印刷開始後にfreeeを再接続しても別事業所には送らず、端末保存は維持', async () => {
+  const bg = setupPdf('pdf');
+  const auth = (id) => bg.cloud.writePrivate('freeeAuth', { companyId: id, binding: id }, { freeeEnabled: true });
+  await auth('123');
+  bg.cloud.chrome.debugger.sendCommand = async () => {
+    await auth('456');
+    return { data: btoa(bytes) };
+  };
+  bg.cloud.saveToLocalFolder = async () => {};
+  let sent = false;
+  bg.cloud.uploadToFreeeNow = async () => { sent = true; };
+  const result = await bg.save();
+  assert.equal(sent, false);
+  assert.deepEqual(Array.from(result.saved), ['選択したフォルダ']);
+  assert.match(result.warns[0], /接続先が変わりました/);
+});
+
 for (const cmd of ['pdf', 'download']) {
   test(cmd + 'は選択した親フォルダへの保存が完了してから成功を返す', async () => {
     const bg = setupPdf(cmd);

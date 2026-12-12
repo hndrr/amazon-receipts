@@ -23,10 +23,11 @@ async function fromOrders(msg, sender) {
     return { ok: true };
   }
   localPathParts(msg.filename);
-  if (msg.cmd === 'download') {
-    if (new URL(msg.url).origin !== 'https://www.amazon.co.jp') throw new Error('amazon.co.jp以外のURL');
-    return savePdf(msg);
-  }
+  if (msg.cmd === 'download' && new URL(msg.url).origin !== 'https://www.amazon.co.jp') throw new Error('amazon.co.jp以外のURL');
+  // 印刷やダウンロードを開始する前の送信先を固定する。
+  const settings = await getSettings();
+  const plan = await cloudPlan(settings);
+  if (msg.cmd === 'download') return savePdf(msg, settings, plan);
   const target = { tabId: sender.tab.id };
   await chrome.debugger.attach(target, '1.3');
   let pdf;
@@ -37,7 +38,7 @@ async function fromOrders(msg, sender) {
   } finally {
     await chrome.debugger.detach(target).catch(() => {});
   }
-  return savePdf(msg, pdf.data);
+  return savePdf(msg, settings, plan, pdf.data);
 }
 
 async function fromOptions(msg) {
@@ -71,10 +72,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // PDFの取得に成功したら、端末への書き込みに失敗しても有効なクラウドへ送る。
-async function savePdf(msg, printData) {
-  const settings = await getSettings();
+async function savePdf(msg, settings, plan, printData) {
   const { localEnabled, localDirectory } = settings;
-  const plan = await cloudPlan(settings);
   const custom = localEnabled && localDirectory === 'selected';
   const meta = { noAmount: !!msg.noAmount };
   let blob;

@@ -42,6 +42,22 @@ test('保存先の結果：ダウンロードしない設定でどこにも入�
 
 // ---------- Google Drive ----------
 
+test('Drive：待機中にフォルダ名が変わったら送信せず、同じ名前なら正規化して保存', async () => {
+  const { cloud, data, calls } = await loadConnected({
+    settings: { driveEnabled: true, driveRoot: ' 経費 ' },
+    store: { googleToken: { accessToken: 'g', expiresAt: later() } }, routes: driveRoutes(),
+  });
+  const plan = await cloud.cloudPlan(await cloud.getSettings());
+  data.driveRoot = '共有';
+  const result = await cloud.sendToCloud(pdf(), RECEIPT, {}, plan);
+  assert.match(result.errors[0], /変更|変わりました/);
+  assert.equal(calls.length, 0);
+  data.driveRoot = '経費';
+  const saved = await cloud.sendToCloud(pdf(), RECEIPT, {}, plan);
+  assert.equal(saved.saved[0], 'Google Drive');
+  assert.equal(JSON.parse(calls.find(c => c.init.method === 'POST').init.body).name, '経費');
+});
+
 function driveRoutes(existing = {}) {
   let n = 0;
   return [
@@ -198,6 +214,18 @@ test('Google：未接続なら失敗として返す', async () => {
 // ---------- freee ----------
 
 const freeeSettings = { freeeEnabled: true, freeeClientId: 'fid', freeeClientSecret: 'fsecret', freeeCompanyId: '123' };
+
+test('freee：作成成功後に応答が途切れても送信済みの履歴を残し再送しない', async () => {
+  const { cloud, calls } = await loadConnected({
+    settings: freeeSettings,
+    store: { freeeToken: { accessToken: 'f', expiresAt: later() } },
+    routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', status: 201, body: '{"receipt":' }],
+  });
+  assert.equal(await cloud.uploadToFreee(pdf(), RECEIPT), 'ok');
+  assert.equal((await cloud.readPrivate('sentHistory'))['123/' + RECEIPT.split('/').pop()], true);
+  assert.equal(await cloud.uploadToFreee(pdf(), RECEIPT), 'skip');
+  assert.equal(calls.length, 1);
+});
 
 test('freee：ファイルボックスに金額・種類を付けて送る（請求書は発行日を送らない）', async () => {
   const { cloud, calls } = await loadConnected({

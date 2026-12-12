@@ -45,13 +45,17 @@ export function loadCloud({ settings = {}, store = {}, keys = new Map(), routes 
   };
   const context = vm.createContext({
     chrome, fetch, console, URL, URLSearchParams, Blob, FormData, Response, TextEncoder, TextDecoder, AbortSignal,
-    crypto: globalThis.crypto, atob, btoa, Date, structuredClone,
+    crypto: globalThis.crypto, atob, btoa, Date, structuredClone, CompressionStream, DecompressionStream,
   });
   for (const filename of files) {
     vm.runInContext(readFileSync(new URL('../' + filename, import.meta.url), 'utf8'), context, { filename });
   }
   context.keyStore = async fn => fn({
     get: name => ({ result: structuredClone(keys.get(name)) }),
+    put: (value, name) => {
+      keys.set(name, structuredClone(value));
+      return { result: name };
+    },
     add: (key, name) => {
       if (keys.has(name)) throw new Error('鍵が既にあります');
       keys.set(name, structuredClone(key));

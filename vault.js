@@ -5,6 +5,8 @@ const OLD_FIELDS = ['googleClientId', 'freeeClientId', 'freeeClientSecret', 'fre
   'googleToken', 'freeeToken', 'freeeSent'];
 const VAULT_ERROR = '接続情報を復号できません。保存先の設定から接続情報をリセットし、再接続してください。';
 const TRUSTED = { accessLevel: 'TRUSTED_CONTEXTS' };
+const SESSION_TOKENS = ['googleToken', 'googleTokenAlt', 'freeeToken', 'freeeTokenAlt'];
+const HISTORY_BACKUP = 'migrating-history';
 
 function keyStore(operation) {
   return new Promise((resolve, reject) => {
@@ -43,27 +45,36 @@ function toBase64(bytes) {
 }
 
 const fromBase64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const cipherParams = (name, iv) => ({
-  name: 'AES-GCM', iv, additionalData: new TextEncoder().encode('amazon-receipts/v1/' + name),
+const cipherParams = (name, iv, version) => ({
+  name: 'AES-GCM', iv, additionalData: new TextEncoder().encode('amazon-receipts/v' + version + '/' + name),
 });
+
+function transformBytes(bytes, transform) {
+  return new Response(new Blob([bytes]).stream().pipeThrough(transform)).arrayBuffer();
+}
 
 async function seal(name, value) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt(cipherParams(name, iv), await installKey(false),
-    new TextEncoder().encode(JSON.stringify(value)));
-  return { version: 1, iv: toBase64(iv), data: toBase64(new Uint8Array(ciphertext)) };
+  let bytes = new TextEncoder().encode(JSON.stringify(value));
+  // 大きな送信履歴は暗号化前に圧縮し、Base64化による容量増を抑える。
+  const version = name === 'sentHistory' && bytes.length >= 65536 ? 2 : 1;
+  if (version === 2) bytes = await transformBytes(bytes, new CompressionStream('gzip'));
+  const ciphertext = await crypto.subtle.encrypt(cipherParams(name, iv, version), await installKey(false), bytes);
+  return { version, iv: toBase64(iv), data: toBase64(new Uint8Array(ciphertext)) };
 }
 
 async function unseal(name, record) {
   try {
-    if (record.version !== 1) throw new Error();
-    const bytes = await crypto.subtle.decrypt(cipherParams(name, fromBase64(record.iv)),
+    const { version } = record;
+    if (version !== 1 && !(version === 2 && name === 'sentHistory')) throw new Error();
+    let bytes = await crypto.subtle.decrypt(cipherParams(name, fromBase64(record.iv), version),
       await installKey(false), fromBase64(record.data));
+    if (version === 2) bytes = await transformBytes(bytes, new DecompressionStream('gzip'));
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     await Promise.allSettled([
       chrome.storage.local.set({ driveEnabled: false, freeeEnabled: false }),
-      chrome.storage.session.remove(['googleToken', 'freeeToken']),
+      chrome.storage.session.remove(SESSION_TOKENS),
     ]);
     throw new Error(VAULT_ERROR);
   }
@@ -75,6 +86,12 @@ async function restrictStorage() {
 
 async function releaseCloudPermissions() {
   await Promise.allSettled(Object.values(CLOUD_HOSTS).map(hosts => chrome.permissions.remove(hosts)));
+}
+
+async function verifyMigration(name, record, value) {
+  if (JSON.stringify(await unseal(name, record)) !== JSON.stringify(value)) {
+    throw new Error('旧設定の移行を検証できません。拡張機能を再読み込みしてください。');
+  }
 }
 
 // 起動時と更新時の移行を一本化。中断した場合は残っている旧データから再実行する。
@@ -92,10 +109,12 @@ async function initializeVault() {
     return;
   }
 
-  await local.set({ driveEnabled: false, freeeEnabled: false });
-  await chrome.storage.session.remove(['googleToken', 'freeeToken']);
+  // 上限ぎりぎりでは true から false への書き換えさえ失敗し得る。未設定時は両方オフ。
+  await local.remove(['driveEnabled', 'freeeEnabled']);
+  await chrome.storage.session.remove(SESSION_TOKENS);
   await releaseCloudPermissions();
-  await installKey(!VAULT_FIELDS.some(k => k in old));
+  const staged = old.freeeSent === null;
+  await installKey(!staged && !VAULT_FIELDS.some(k => k in old));
   const migrate = {};
   if (old.googleClientId || old.googleToken) {
     migrate.googleAuth = { clientId: old.googleClientId || '', legacy: true };
@@ -103,16 +122,30 @@ async function initializeVault() {
   if (old.freeeClientId || old.freeeClientSecret || old.freeeCompanyId || old.freeeToken) {
     migrate.freeeAuth = { clientId: old.freeeClientId || '', secret: old.freeeClientSecret || '', legacy: true };
   }
-  if (old.freeeSent) migrate.sentHistory = old.freeeSent;
+  if (staged) {
+    // 最終検証後、一時退避を消した直後に停止していれば検証済みの本体を使う。
+    const backup = await keyStore(store => store.get(HISTORY_BACKUP));
+    migrate.sentHistory = await unseal('sentHistory', backup ?? old.sentHistory);
+  } else if (old.freeeSent) migrate.sentHistory = old.freeeSent;
   const sealed = {};
   for (const [name, value] of Object.entries(migrate)) sealed[name] = await seal(name, value);
-  await local.set({ ...sealed, cloudStorageVersion: 1 });
+  const update = { ...sealed, cloudStorageVersion: 1, driveEnabled: false, freeeEnabled: false };
+  try {
+    await local.set(update);
+  } catch (error) {
+    if (!old.freeeSent || !/quota/i.test(error.message)) throw error;
+    // 新旧を同時に収められない場合だけ、IndexedDBに暗号文を退避し、原本と照合する。
+    await keyStore(store => store.put(sealed.sentHistory, HISTORY_BACKUP));
+    await verifyMigration('sentHistory', await keyStore(store => store.get(HISTORY_BACKUP)), old.freeeSent);
+    // null は退避済みの印。ここで停止しても次回は退避データから再開できる。
+    await local.set({ freeeSent: null });
+    await local.set(update);
+  }
   const saved = await local.get(Object.keys(sealed));
   for (const [name, value] of Object.entries(migrate)) {
-    if (JSON.stringify(await unseal(name, saved[name])) !== JSON.stringify(value)) {
-      throw new Error('旧設定の移行を検証できません。拡張機能を再読み込みしてください。');
-    }
+    await verifyMigration(name, saved[name], value);
   }
+  if (sealed.sentHistory) await keyStore(store => store.delete(HISTORY_BACKUP));
   await local.remove(OLD_FIELDS);
 }
 
@@ -148,8 +181,9 @@ async function resetVault() {
   // 移行中断後に鍵が失われた場合も、利用者が明示的に選択したリセットは許可する。
   await vaultReady().catch(() => restrictStorage());
   await chrome.storage.local.set({ driveEnabled: false, freeeEnabled: false });
-  await chrome.storage.session.remove(['googleToken', 'freeeToken']);
+  await chrome.storage.session.remove(SESSION_TOKENS);
   await chrome.storage.local.remove([...VAULT_FIELDS, ...OLD_FIELDS]);
+  await keyStore(store => store.delete(HISTORY_BACKUP));
   await keyStore(store => store.delete('aes'));
   await releaseCloudPermissions();
 }

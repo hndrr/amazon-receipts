@@ -37,18 +37,52 @@ async function loadOptions({ permission = 'prompt', settings = {}, granted = tru
     if (input.cmd.startsWith('disconnect-')) return { ok: true, data: { revoked: false } };
     return { ok: true, data: structuredClone(state) };
   } };
+  const listeners = {};
   const context = vm.createContext({
     chrome: cloud.chrome,
-    window: { confirm: () => confirmed, addEventListener() {}, showDirectoryPicker() {} },
+    navigator: { locks: { request: (_name, fn) => fn() } },
+    window: { confirm: () => confirmed, addEventListener(type, handle) { listeners[type] = handle; },
+      async showDirectoryPicker() { return { ...folder, name: '変更後' }; } },
     document: { getElementById: id => elements[id], querySelectorAll: () => [] },
   });
   vm.runInContext(readFileSync(new URL('../cloud-permissions.js', import.meta.url), 'utf8'), context);
   vm.runInContext(localFiles, context);
-  context.localFolderHandle = async () => folder;
+  let current = folder;
+  context.localFolderHandle = async (...args) => {
+    if (args.length) current = args[0];
+    return current;
+  };
   await vm.runInContext(script, context);
   const save = () => elements.settingsForm.onsubmit({ preventDefault() {} });
-  return { elements, data, commands, requests, save, hosts };
+  return { elements, data, commands, requests, save, hosts, listeners, state, folder: () => current };
 }
+
+for (const action of ['chooseLocalFolder', 'resetLocalFolder']) {
+  test(action + '：別画面で接続先が変わり保存が拒否されても元の親フォルダを維持', async () => {
+    const { elements, folder, save, data } = await loadOptions({ permission: 'granted' });
+    const original = folder();
+    elements.googleClientId.value = 'google';
+    elements.googleConsent.checked = true;
+    await elements.connectGoogle.onclick();
+    elements.driveEnabled.checked = true;
+    await elements[action].onclick();
+    await save();
+    assert.match(elements.msg.textContent, /接続先/);
+    assert.equal(data.localDirectory, 'selected');
+    assert.equal(folder(), original);
+  });
+}
+
+test('設定画面へ戻ると送信履歴の有無が反映され、編集途中の入力は保持', async () => {
+  const { elements, state, listeners } = await loadOptions();
+  elements.driveRoot.value = '入力中';
+  for (const hasHistory of [false, true]) {
+    state.hasHistory = hasHistory;
+    await listeners.focus();
+    assert.equal(elements.clearHistory.disabled, !hasHistory);
+    assert.equal(elements.driveRoot.value, '入力中');
+  }
+});
 
 test('親フォルダの再許可はユーザー操作時に求め、許可済みなら再度求めない', async () => {
   const { elements, requests, save } = await loadOptions();

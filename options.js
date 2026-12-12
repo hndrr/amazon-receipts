@@ -91,13 +91,20 @@ async function save() {
     v[k] = el.type === 'checkbox' ? el.checked : el.value.trim();
   }
   if (!v.localEnabled && !v.driveEnabled && !v.freeeEnabled) throw new Error('保存先を1つ以上選んでください');
-  if (v.localDirectory === 'selected') {
-    if (v.localEnabled) await ensureLocalPermission();
-    if (selectedFolder) await localFolderHandle(selectedFolder);
-  } else await localFolderHandle(null);
-  await call('save-settings', { settings: {
-    ...v, googleBinding: connections?.google.binding, freeeBinding: connections?.freee.binding,
-  } });
+  const settings = { ...v, googleBinding: connections?.google.binding, freeeBinding: connections?.freee.binding };
+  const folder = v.localDirectory === 'selected' ? selectedFolder : null;
+  if (v.localDirectory === 'selected' && v.localEnabled) await ensureLocalPermission();
+  // 別の設定タブの保存を巻き戻さないよう、退避から復元までを直列化する。
+  await navigator.locks.request('amazon-receipts-settings', async () => {
+    const previous = await localFolderHandle();
+    if (folder !== undefined) await localFolderHandle(folder);
+    try {
+      await call('save-settings', { settings });
+    } catch (error) {
+      if (folder !== undefined) await localFolderHandle(previous ?? null);
+      throw error;
+    }
+  });
 }
 
 async function renderLocalFolder() {
@@ -237,5 +244,16 @@ $('connectGoogle').onclick = () => connect('google');
 $('connectFreee').onclick = () => connect('freee');
 $('disconnectGoogle').onclick = () => disconnect('google');
 $('disconnectFreee').onclick = () => disconnect('freee');
-window.addEventListener('focus', () => { renderLocalFolder(); });
+window.addEventListener('focus', async () => {
+  await renderLocalFolder();
+  if (busy || !connections) return;
+  // 接続設定の入力途中でも、送信履歴のボタンだけ最新にする。
+  const current = connections;
+  try {
+    const { hasHistory } = await call('connection-status');
+    if (current !== connections) return;
+    current.hasHistory = hasHistory;
+    $('clearHistory').disabled = busy || !hasHistory;
+  } catch (e) { msg(e.message, true); }
+});
 load().catch(e => msg(e.message, true));
