@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Amazon領収書ツール",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "amazon.co.jpの注文履歴ページで、期間・種別・キーワードで絞り込んだ注文の領収書をまとめて表示・印刷・PDF保存する（自分用）",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3yrZEscBtZrEKOJkpu0Y+rCBnxOSMjIhixP8tUTwfLBCPdC6ffltjs2yie+uvD4TwMPwOA/I/NJgRCbArE7NMi/osvHqq576r6T0EPAmW9nksaoBsInElsHcyQSTS5mB6kq/E9O+LUdR7EQIQ1u7hwXggFowUel7vJAK2+YUygLe/J5CE0lQx62SSAVk3BuRW0FheCCzDUwyWGnvc7a6+6kOKFuksYOrmuP5mKMuwUJczHAZrlr6YeD7efhmH8M5IaUW3x2AP/hu0awFjxA0+BCbQwn/zRvW55El2kqeBesG/xynsWfQAD551dG24Wi5i0zG2TlqMJQ8fa1y+lLRKwIDAQAB",
   "permissions": [
@@ -11,13 +11,10 @@
     "storage"
   ],
   "host_permissions": [
-    "https://www.amazon.co.jp/*",
-    "https://www.googleapis.com/*",
-    "https://accounts.secure.freee.co.jp/*",
-    "https://api.freee.co.jp/*"
+    "https://www.amazon.co.jp/*"
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "worker.js"
   },
   "action": {
     "default_title": "Amazon領収書ツールの設定を開く"
@@ -42,5 +39,12 @@
   "options_ui": {
     "page": "options.html",
     "open_in_tab": true
-  }
+  },
+  "minimum_chrome_version": "106",
+  "optional_host_permissions": [
+    "https://www.googleapis.com/*",
+    "https://oauth2.googleapis.com/*",
+    "https://accounts.secure.freee.co.jp/*",
+    "https://api.freee.co.jp/*"
+  ]
 }

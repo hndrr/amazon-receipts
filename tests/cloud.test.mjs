@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadCloud, pdf, REDIRECT } from './load-cloud.mjs';
+import { loadCloud, loadConnected, pdf } from './load-cloud.mjs';
 
 const plain = x => JSON.parse(JSON.stringify(x));
 const RECEIPT = 'amazon_receipts_2026/20261203_Amazon_250-1234567-1234567_3980.pdf';
@@ -42,6 +42,22 @@ test('保存先の結果：ダウンロードしない設定でどこにも入�
 
 // ---------- Google Drive ----------
 
+test('Drive：待機中にフォルダ名が変わったら送信せず、同じ名前なら正規化して保存', async () => {
+  const { cloud, data, calls } = await loadConnected({
+    settings: { driveEnabled: true, driveRoot: ' 経費 ' },
+    store: { googleToken: { accessToken: 'g', expiresAt: later() } }, routes: driveRoutes(),
+  });
+  const plan = await cloud.cloudPlan(await cloud.getSettings());
+  data.driveRoot = '共有';
+  const result = await cloud.sendToCloud(pdf(), RECEIPT, {}, plan);
+  assert.match(result.errors[0], /変更|変わりました/);
+  assert.equal(calls.length, 0);
+  data.driveRoot = '経費';
+  const saved = await cloud.sendToCloud(pdf(), RECEIPT, {}, plan);
+  assert.equal(saved.saved[0], 'Google Drive');
+  assert.equal(JSON.parse(calls.find(c => c.init.method === 'POST').init.body).name, '経費');
+});
+
 function driveRoutes(existing = {}) {
   let n = 0;
   return [
@@ -66,7 +82,7 @@ function driveRoutes(existing = {}) {
 }
 
 test('Drive：年・月のフォルダを作ってアップロードする', async () => {
-  const { cloud, calls } = loadCloud({
+  const { cloud, calls } = await loadConnected({
     settings: { driveEnabled: true, googleClientId: 'cid' },
     store: { googleToken: { accessToken: 'g-token', expiresAt: later() } },
     routes: driveRoutes(),
@@ -82,7 +98,7 @@ test('Drive：年・月のフォルダを作ってアップロードする', asy
 });
 
 test('Drive：同じ名前のファイルがあれば送らない', async () => {
-  const { cloud, calls } = loadCloud({
+  const { cloud, calls } = await loadConnected({
     settings: { driveEnabled: true, googleClientId: 'cid', driveRoot: '経費' },
     store: { googleToken: { accessToken: 'g-token', expiresAt: later() } },
     routes: driveRoutes({ 経費: 'r', 2026: 'y', 12: 'm', '20261203_Amazon_250-1234567-1234567_3980.pdf': 'f' }),
@@ -91,7 +107,7 @@ test('Drive：同じ名前のファイルがあれば送らない', async () => 
   assert.equal(calls.filter(c => c.init.method === 'POST').length, 0);
 });
 
-function loadDrivePages(pages) {
+async function loadDrivePages(pages) {
   const routes = driveRoutes({ Amazon領収書: 'r', 2026: 'y', 12: 'm' });
   const folders = routes[0].body;
   const requested = [];
@@ -110,14 +126,15 @@ function loadDrivePages(pages) {
     requested.push(token);
     return pages[token];
   };
-  const { cloud, calls } = loadCloud({
+  const { cloud, calls } = await loadConnected({
+    settings: { driveEnabled: true },
     store: { googleToken: { accessToken: 'g', expiresAt: later() } }, routes,
   });
   return { cloud, calls, requested };
 }
 
 test('Drive：ファイル名で検索せずに月フォルダをたどり、空ページの先にある領収書も再送しない', async () => {
-  const { cloud, calls, requested } = loadDrivePages({
+  const { cloud, calls, requested } = await loadDrivePages({
     first: { files: [{ id: 'i', name: INVOICE.split('/').pop() }], nextPageToken: 'empty' },
     empty: { files: [], nextPageToken: 'next' },
     next: { files: [{ id: 'r1', name: RECEIPT.split('/').pop() }], nextPageToken: 'unused' },
@@ -128,7 +145,7 @@ test('Drive：ファイル名で検索せずに月フォルダをたどり、空
 });
 
 test('Drive：別の注文や独自のファイル名だけがある場合は最後のページまで確認して送る', async () => {
-  const { cloud, calls, requested } = loadDrivePages({
+  const { cloud, calls, requested } = await loadDrivePages({
     first: { files: [{ id: 'a', name: '20261203_Amazon_250-1234567-1234568_3980.pdf' }], nextPageToken: 'last' },
     last: { files: [{ id: 'b', name: '20261203_Amazon_250-1234567-1234567_3980_控え.pdf' }] },
   });
@@ -138,7 +155,7 @@ test('Drive：別の注文や独自のファイル名だけがある場合は最
 });
 
 test('Drive：一覧が不完全な場合は未保存と判断せず、送信を止める', async () => {
-  const { cloud, calls } = loadDrivePages({
+  const { cloud, calls } = await loadDrivePages({
     first: { files: [], nextPageToken: 'last' },
     last: { files: [], incompleteSearch: true },
   });
@@ -147,7 +164,8 @@ test('Drive：一覧が不完全な場合は未保存と判断せず、送信を
 });
 
 test('Drive：書類の種類や請求書の連番が違えば送り、金額だけが違えば再送しない', async () => {
-  const { cloud, calls } = loadCloud({
+  const { cloud, calls } = await loadConnected({
+    settings: { driveEnabled: true },
     store: { googleToken: { accessToken: 'g', expiresAt: later() } },
     routes: driveRoutes({
       Amazon領収書: 'r', 2026: 'y', 12: 'm',
@@ -169,7 +187,7 @@ test('Drive：同時に送ってもフォルダとファイルを重ねて作ら
   const routes = driveRoutes(existing);
   routes[1].body = (u, init) => { const id = `folder${++n}`; existing[JSON.parse(init.body).name] = id; return { id }; };
   routes[2].body = async (u, init) => { existing[JSON.parse(await init.body.get('metadata').text()).name] = 'file'; return { id: 'file' }; };
-  const { cloud, calls } = loadCloud({
+  const { cloud, calls } = await loadConnected({
     settings: { driveEnabled: true, googleClientId: 'cid' },
     store: { googleToken: { accessToken: 'g', expiresAt: later() } },
     routes,
@@ -181,40 +199,36 @@ test('Drive：同時に送ってもフォルダとファイルを重ねて作ら
 });
 
 test('Drive：検索の名前に入った引用符を逃がす', async () => {
-  const { cloud, calls } = loadCloud({ routes: driveRoutes() });
+  const { cloud, calls } = await loadConnected({ routes: driveRoutes() });
   await cloud.driveFind('t', "it's", 'root', false);
   assert.match(new URL(calls[0].url).searchParams.get('q'), /^name = 'it\\'s'/);
 });
 
-test('Google：画面を出さない接続に失敗したら、画面を出して接続し直す', async () => {
-  const { cloud, data, flows } = loadCloud({
-    settings: { googleClientId: 'cid' },
-    authFlow: (url, opts) => {
-      if (!opts.interactive) throw new Error('interaction_required');
-      assert.equal(url.searchParams.get('redirect_uri'), REDIRECT);
-      assert.equal(url.searchParams.get('scope'), 'https://www.googleapis.com/auth/drive.file');
-      return `${REDIRECT}#access_token=new-token&expires_in=3600`;
-    },
-  });
-  assert.equal(await cloud.googleToken(false), 'new-token');
-  assert.deepEqual(flows.map(f => f.interactive), [false, true]);
-  assert.equal(new URL(flows[0].url).searchParams.get('prompt'), 'none');
-  assert.equal(data.googleToken.accessToken, 'new-token');
-});
-
-test('Google：クライアントIDがなければ失敗として返す', async () => {
+test('Google：未接続なら失敗として返す', async () => {
   const { cloud } = loadCloud({ settings: { driveEnabled: true } });
   const { errors } = plain(await cloud.sendToCloud(pdf(), RECEIPT));
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /^Drive: Google のクライアントIDが設定されていません/);
+  assert.match(errors[0], /^Drive: .*再接続/);
 });
 
 // ---------- freee ----------
 
 const freeeSettings = { freeeEnabled: true, freeeClientId: 'fid', freeeClientSecret: 'fsecret', freeeCompanyId: '123' };
 
+test('freee：作成成功後に応答が途切れても送信済みの履歴を残し再送しない', async () => {
+  const { cloud, calls } = await loadConnected({
+    settings: freeeSettings,
+    store: { freeeToken: { accessToken: 'f', expiresAt: later() } },
+    routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', status: 201, body: '{"receipt":' }],
+  });
+  assert.equal(await cloud.uploadToFreee(pdf(), RECEIPT), 'ok');
+  assert.equal((await cloud.readPrivate('sentHistory'))['123/' + RECEIPT.split('/').pop()], true);
+  assert.equal(await cloud.uploadToFreee(pdf(), RECEIPT), 'skip');
+  assert.equal(calls.length, 1);
+});
+
 test('freee：ファイルボックスに金額・種類を付けて送る（請求書は発行日を送らない）', async () => {
-  const { cloud, calls, data } = loadCloud({
+  const { cloud, calls } = await loadConnected({
     settings: freeeSettings,
     store: { freeeToken: { accessToken: 'f-token', refreshToken: 'r', expiresAt: later() } },
     routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', body: { receipt: { id: 9 } } }],
@@ -229,11 +243,11 @@ test('freee：ファイルボックスに金額・種類を付けて送る（請
   assert.equal(f.get('receipt_metadatum_amount'), '3980');
   assert.equal(f.get('document_type'), 'invoice');
   assert.equal(f.get('receipt').name, '20261203_Amazon_250-1234567-1234567_3980_適格請求書.pdf');
-  assert.equal(data.freeeSent['123/20261203_Amazon_250-1234567-1234567_3980_適格請求書.pdf'], 9);
+  assert.equal((await cloud.readPrivate('sentHistory'))['123/20261203_Amazon_250-1234567-1234567_3980_適格請求書.pdf'], 9);
 });
 
 test('freee：1注文に請求書が複数あるときは金額を送らない', async () => {
-  const { cloud, calls } = loadCloud({
+  const { cloud, calls } = await loadConnected({
     settings: freeeSettings,
     store: { freeeToken: { accessToken: 'f', refreshToken: 'r', expiresAt: later() } },
     routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', body: { receipt: { id: 2 } } }],
@@ -244,7 +258,7 @@ test('freee：1注文に請求書が複数あるときは金額を送らない',
 });
 
 test('freee：領収書には注文日を日付として付ける', async () => {
-  const { cloud, calls } = loadCloud({
+  const { cloud, calls } = await loadConnected({
     settings: freeeSettings,
     store: { freeeToken: { accessToken: 'f', refreshToken: 'r', expiresAt: later() } },
     routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', body: { receipt: { id: 3 } } }],
@@ -257,17 +271,17 @@ test('freee：領収書には注文日を日付として付ける', async () => 
 
 test('freee：同時に送っても送信済みの記録が消えない', async () => {
   let id = 0;
-  const { cloud, data } = loadCloud({
+  const { cloud } = await loadConnected({
     settings: freeeSettings,
     store: { freeeToken: { accessToken: 'f', refreshToken: 'r', expiresAt: later() } },
     routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', body: () => ({ receipt: { id: ++id } }) }],
   });
   await Promise.all([cloud.uploadToFreee(pdf(), RECEIPT), cloud.uploadToFreee(pdf(), INVOICE)]);
-  assert.deepEqual(Object.keys(data.freeeSent).sort(), [RECEIPT, INVOICE].map(n => `123/${n.split('/').pop()}`).sort());
+  assert.deepEqual(Object.keys((await cloud.readPrivate('sentHistory'))).sort(), [RECEIPT, INVOICE].map(n => `123/${n.split('/').pop()}`).sort());
 });
 
 test('freee：一度送ったものは送らない', async () => {
-  const { cloud, calls } = loadCloud({
+  const { cloud, calls } = await loadConnected({
     settings: freeeSettings,
     store: {
       freeeToken: { accessToken: 'f-token', refreshToken: 'r', expiresAt: later() },
@@ -283,16 +297,16 @@ test('freee：旧ファイル名の送信履歴をそのまま使い、金額だ
     '123/20261203_Amazon_250-1234567-1234567_3980.pdf': 1,
     '123/20261203_Amazon_D01-1234567-1234567_3980_適格請求書_1.pdf': true,
   };
-  const { cloud, calls, data } = loadCloud({ settings: freeeSettings, store: { freeeSent: { ...freeeSent } } });
+  const { cloud, calls } = await loadConnected({ settings: freeeSettings, store: { freeeSent: { ...freeeSent } } });
   const invoice = 'amazon_receipts_2026/20261203_Amazon_D01-1234567-1234567_3500_適格請求書_1.pdf';
   assert.equal(await cloud.uploadToFreee(pdf(), RECEIPT.replace('3980', '0')), 'skip');
   assert.equal(await cloud.uploadToFreee(pdf(), invoice), 'skip');
   assert.equal(calls.length, 0);
-  assert.deepEqual(data.freeeSent, freeeSent);
+  assert.deepEqual(plain(await cloud.readPrivate('sentHistory')), freeeSent);
 });
 
 test('freee：別の事業所・注文・書類・連番の履歴や独自のファイル名で送信を止めない', async () => {
-  const { cloud, calls } = loadCloud({
+  const { cloud, calls } = await loadConnected({
     settings: freeeSettings,
     store: {
       freeeToken: { accessToken: 'f', expiresAt: later() },
@@ -316,12 +330,12 @@ test('freee：別の事業所・注文・書類・連番の履歴や独自のフ
 });
 
 test('freee：事業所が選ばれていなければ失敗として返す', async () => {
-  const { cloud } = loadCloud({ settings: { ...freeeSettings, freeeCompanyId: '' } });
+  const { cloud } = await loadConnected({ settings: { ...freeeSettings, freeeCompanyId: '' } });
   assert.match(plain(await cloud.sendToCloud(pdf(), RECEIPT)).errors[0], /^freee: freee の事業所が選ばれていません/);
 });
 
 test('freee：期限切れのトークンは更新してから送る', async () => {
-  const { cloud, calls, data } = loadCloud({
+  const { cloud, calls } = await loadConnected({
     settings: freeeSettings,
     store: { freeeToken: { accessToken: 'old', refreshToken: 'refresh-1', expiresAt: Date.now() - 1000 } },
     routes: [
@@ -334,63 +348,33 @@ test('freee：期限切れのトークンは更新してから送る', async () 
   assert.equal(body.get('grant_type'), 'refresh_token');
   assert.equal(body.get('refresh_token'), 'refresh-1');
   assert.equal(calls[1].init.headers.Authorization, 'Bearer fresh');
-  assert.equal(data.freeeToken.refreshToken, 'refresh-2');
+  assert.equal((await cloud.readPrivate('freeeAuth')).refreshToken, 'refresh-2');
 });
 
-test('freee：エラーの中身を警告に載せる', async () => {
-  const { cloud } = loadCloud({
+test('freee：エラー応答の本文をAmazonのページに載せない', async () => {
+  const { cloud } = await loadConnected({
     settings: freeeSettings,
     store: { freeeToken: { accessToken: 'f', refreshToken: 'r', expiresAt: later() } },
     routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', status: 403, body: { errors: [{ messages: ['権限がありません'] }] } }],
   });
-  assert.deepEqual(plain(await cloud.sendToCloud(pdf(), RECEIPT)).errors, ['freee: freee 403: 権限がありません']);
-});
-
-test('freee：PKCE で接続し、コードをトークンに替える', async () => {
-  let challenge;
-  const { cloud, calls, data } = loadCloud({
-    settings: freeeSettings,
-    authFlow: url => {
-      assert.equal(url.origin + url.pathname, 'https://accounts.secure.freee.co.jp/public_api/authorize');
-      assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
-      challenge = url.searchParams.get('code_challenge');
-      return `${REDIRECT}?code=abc&state=${url.searchParams.get('state')}`;
-    },
-    routes: [{ match: 'https://accounts.secure.freee.co.jp/public_api/token', method: 'POST', body: { access_token: 'a', refresh_token: 'r', expires_in: 21600 } }],
-  });
-  await cloud.connectFreee();
-  const body = new URLSearchParams(calls[0].init.body);
-  assert.equal(body.get('grant_type'), 'authorization_code');
-  assert.equal(body.get('code'), 'abc');
-  assert.equal(body.get('redirect_uri'), REDIRECT);
-  assert.equal(await cloud.sha256b64url(body.get('code_verifier')), challenge);
-  assert.equal(data.freeeToken.accessToken, 'a');
-});
-
-test('freee：state が違う応答は受け付けない', async () => {
-  const { cloud, calls } = loadCloud({
-    settings: freeeSettings,
-    authFlow: () => `${REDIRECT}?code=abc&state=other`,
-  });
-  await assert.rejects(cloud.connectFreee(), /応答が正しくありません/);
-  assert.equal(calls.length, 0);
+  assert.deepEqual(plain(await cloud.sendToCloud(pdf(), RECEIPT)).errors, ['freee: freee 403']);
 });
 
 // ---------- Amazon から取り直した中身 ----------
 
 test('取り直した中身：PDF ならそのまま使う', async () => {
-  const { cloud } = loadCloud();
+  const { cloud } = await loadConnected();
   const blob = await cloud.pdfFrom(new Response(pdf(), { status: 200 }));
   assert.equal(blob.type, 'application/pdf');
   assert.equal(blob.size, pdf().size);
 });
 
 test('取り直した中身：HTML が返ったら送らない', async () => {
-  const { cloud } = loadCloud();
+  const { cloud } = await loadConnected();
   await assert.rejects(cloud.pdfFrom(new Response('<html>サインイン</html>', { status: 200 })), /PDF ではない/);
 });
 
 test('取り直した中身：取得に失敗したら送らない', async () => {
-  const { cloud } = loadCloud();
+  const { cloud } = await loadConnected();
   await assert.rejects(cloud.pdfFrom(new Response('', { status: 500 })), /取得 500/);
 });

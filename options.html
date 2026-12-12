@@ -29,14 +29,26 @@
       <p class="note">この親フォルダの中の <code class="inline">amazon_receipts_年</code> に保存します。「書類」内などのフォルダを選べます。</p>
       <p id="localFolderNote" class="note"></p>
     </section>
+    <section aria-labelledby="cloudHeading" class="cloud-info">
+      <h2 id="cloudHeading">クラウドへの保存（任意）</h2>
+      <p>選んだ注文のPDFと、注文日・注文番号・金額を含むファイル名を、オンにした保存先に直接送ります。PDFには氏名や住所、購入内容などが含まれます。開発者のサーバーやAIには送りません。</p>
+      <p>接続情報とfreeeの送信履歴はこのブラウザ内で暗号化し、自動で復号します。アクセストークンはメモリだけに保持します。</p>
+      <a href="policy.html?privacy" target="_blank" rel="noopener">プライバシーポリシー</a>　<a href="policy.html?terms" target="_blank" rel="noopener">利用規約</a>
+      <p class="notice" id="migration" hidden>旧版の接続は再認証が必要です。以前の連携を各サービス側で解除し、使う保存先に再接続してください。登録済みの接続情報は空欄で再利用できます。Googleの連携解除は同じプロジェクトの他のアプリにも影響する場合があります。</p>
+      <div class="notice" id="recovery" hidden>
+        <p id="recoveryText" role="alert"></p>
+        <button type="button" id="resetVault">接続情報と送信履歴をリセット</button>
+      </div>
+    </section>
     <section aria-labelledby="googleHeading">
       <div class="section-heading">
         <h2 id="googleHeading">Google Drive</h2>
         <span id="googleStatus" class="connection-status" role="status">確認中</span>
       </div>
-      <label class="destination"><input type="checkbox" id="driveEnabled"> Google Driveに保存する</label>
+      <p class="account" id="googleDestination"></p>
+      <label class="destination"><input type="checkbox" id="driveEnabled" disabled> Google Driveに保存する</label>
       <label class="field">保存先フォルダ名<input type="text" id="driveRoot"></label>
-      <p class="note">マイドライブの「フォルダ名 / 年 / 月」に保存します。</p>
+      <p class="note">マイドライブの「フォルダ名 / 年 / 月」に保存します。接続時にアカウントの識別子とメールアドレスなどを取得し、送信先を確認します。</p>
       <details id="googleCredentials" class="credentials">
         <summary>Google Driveの接続設定</summary>
         <p class="note"><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Google CloudでOAuthクライアントを作成</a>し、次のリダイレクトURLを登録してください。</p>
@@ -46,21 +58,22 @@
         </label>
         <p class="note">この拡張機能が作ったフォルダとファイルを扱う権限（drive.file）で接続します。</p>
       </details>
+      <label class="consent"><input type="checkbox" id="googleConsent">上記の規約と送信内容を確認し、Google Driveへの接続に同意します。</label>
       <div class="connection-actions">
         <button type="button" id="connectGoogle" class="arx-primary">Google に接続</button>
         <button type="button" id="disconnectGoogle" hidden>接続を解除</button>
       </div>
-      <p id="googleConnectionNote" class="note"></p>
+      <p id="googleConnectionNote" class="note" role="status"></p>
+      <a class="note" id="googleManual" href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer" hidden>Google アカウントで連携を解除する</a>
     </section>
     <section aria-labelledby="freeeHeading">
       <div class="section-heading">
         <h2 id="freeeHeading">freee ファイルボックス</h2>
         <span id="freeeStatus" class="connection-status" role="status">確認中</span>
       </div>
-      <label class="destination"><input type="checkbox" id="freeeEnabled"> freeeのファイルボックスに保存する</label>
-      <label class="field">保存する事業所
-        <select id="freeeCompanyId"><option value="">接続して事業所を選択</option></select>
-      </label>
+      <p class="account" id="freeeDestination"></p>
+      <label class="destination"><input type="checkbox" id="freeeEnabled" disabled> freeeのファイルボックスに保存する</label>
+      <p class="note">認可画面で選んだ1事業所に、PDFと書類の種類・発行元・該当する日付や金額を送ります。事業所を変更するときは再接続してください。</p>
       <details id="freeeCredentials" class="credentials">
         <summary>freeeの接続設定</summary>
         <p class="note"><a href="https://app.secure.freee.co.jp/developers/applications" target="_blank" rel="noopener noreferrer">freeeで接続用アプリを作成</a>し、次のコールバックURLを登録してください。</p>
@@ -68,20 +81,26 @@
         <label class="field">Client ID<input type="text" id="freeeClientId" autocomplete="off"></label>
         <label class="field">Client Secret<input type="password" id="freeeClientSecret" autocomplete="off"></label>
       </details>
+      <label class="consent"><input type="checkbox" id="freeeConsent">上記の規約と送信内容を確認し、freeeへの接続に同意します。</label>
       <div class="connection-actions">
         <button type="button" id="connectFreee" class="arx-primary">freee に接続</button>
         <button type="button" id="disconnectFreee" hidden>接続を解除</button>
       </div>
-      <p id="freeeConnectionNote" class="note"></p>
-      <p class="note">送信済みのファイル名を記録して、重複送信を防ぎます。</p>
+      <p id="freeeConnectionNote" class="note" role="status"></p>
+      <a class="note" id="freeeManual" href="https://app.secure.freee.co.jp/" target="_blank" rel="noopener noreferrer" hidden>freeeアプリストアの「マイアプリ」で連携を解除する</a>
+      <div class="history">
+        <p class="note">重複を防ぐため、接続を解除しても送信履歴は残ります。履歴を削除すると同じPDFを再送する場合があります。</p>
+        <button type="button" id="clearHistory" disabled>送信履歴を削除</button>
+      </div>
     </section>
     <footer class="save-settings">
       <button type="submit" id="save" class="arx-primary">設定を保存</button>
-      <p class="note">保存先のオン・オフ、フォルダ名、事業所など、この画面の設定を反映します。</p>
+      <p class="note">接続先を確認してから、保存先のオン・オフとフォルダ名を保存してください。</p>
       <p id="msg" role="status" aria-live="polite"></p>
     </footer>
   </form>
 </main>
+<script src="cloud-permissions.js"></script>
 <script src="local-files.js"></script>
 <script src="options.js"></script>
 </body>

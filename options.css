@@ -34,3 +34,17 @@ code.inline { display: inline; padding: 1px 4px; }
 a { color: var(--arx-link); }
 [hidden] { display: none !important; }
 @media (max-width: 520px) { main { padding: 24px 18px 32px; } .section-heading { gap: 8px; } }
+.cloud-info { font-size: 14px; color: var(--arx-muted); }
+.cloud-info h2 { color: var(--arx-text); }
+.cloud-info p { margin: 6px 0; }
+.consent { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; font-size: 14px; }
+.consent input { flex-shrink: 0; }
+.account { margin: 6px 0 0; font-size: 15px; overflow-wrap: anywhere; font-weight: 600; }
+.account:empty { display: none; }
+.notice { padding: 10px 12px; background: #fff7df; color: #654905; border-left: 3px solid var(--arx-accent); }
+.history { display: flex; gap: 16px; align-items: center; margin-top: 14px; }
+.history .note { margin: 0; }
+.history button { flex-shrink: 0; }
+.note[data-error="true"] { color: #9f2f2d; }
+.policy p { white-space: pre-line; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .history { flex-wrap: wrap; } }
