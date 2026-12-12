@@ -1,4 +1,4 @@
 interface:
   display_name: "Amazonの領収書をfreeeで整理"
   short_description: "Amazonの領収書や適格請求書をfreeeに保存し、確認済みの既存取引に添付する"
-  default_prompt: "$amazon-freee-bookkeeping を使って、指定期間のAmazonの領収書と適格請求書をfreeeに保存し、既存取引との対応一覧を見せてください。承認した分だけ添付してください。"
+  default_prompt: "$amazon-freee-bookkeeping を使って、指定期間のAmazonの領収書と請求書をfreeeに保存し、インボイスの記載事項を確認してください。入力する項目の変更前後と既存取引への添付候補を見せて、承認した分だけ入力・添付してください。"
