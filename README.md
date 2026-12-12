@@ -66,6 +66,8 @@ Chrome ウェブストアには出していません。
 
 パネルの「保存先の設定」またはChromeの拡張アイコンから設定画面を開けます。
 
+選んだフォルダに保存できないときは、[親フォルダのアクセス許可を確認してください](docs/cloud-setup.md#親フォルダに書き込めなくなったとき)。
+
 | 種類 | ファイル名 |
 | --- | --- |
 | 領収書 | `YYYYMMDD_Amazon_<注文番号>_<金額>.pdf` |
@@ -75,63 +77,15 @@ Chrome ウェブストアには出していません。
 
 ## Google Drive・freee への保存
 
-保存したPDFを Google Drive と freee ファイルボックスに入れられます。
+「保存先の設定」で利用するサービスに接続し、保存先を選んで「設定を保存」を押します。\
+端末にも同時に保存できます。
 
-初めて接続するときは、まず[接続用アプリに登録するURL](docs/cloud-setup.md#接続用アプリに登録するurl)を確認してください。\
-続いて、利用するサービスの画像付きガイドを開きます。
+| 接続手順（画像付き） | PDFの保存先 |
+| --- | --- |
+| [Google Driveに接続する](docs/cloud-setup.md#google-driveに接続する) | マイドライブの `Amazon領収書/年/月/`（初期設定） |
+| [freeeに接続する](docs/cloud-setup.md#freeeに接続する) | 選択した事業所のファイルボックス |
 
-- [Google Driveに接続する（Google Cloudの設定と認可）](docs/cloud-setup.md#google-driveに接続する)
-- [freeeに接続する（プライベートアプリの作成と事業所の選択）](docs/cloud-setup.md#freeeに接続する)
-
-ガイドには、[保存したPDFの開き方](docs/cloud-setup.md#4-google-drivefreeeに保存したpdfを開く)と[freeeのアプリ管理・規約などの公式リンク](docs/cloud-setup.md#5-関連リンク)もまとめています。
-
-「保存先の設定」で、保存先をそれぞれオン・オフします。\
-Google Drive・freeeの接続状態は各欄に表示され、接続解除もサービスごとに行えます。\
-変更は「設定を保存」で反映します。
-
-- 端末への保存（初期状態はこれだけオン。親はChromeのダウンロード先）
-- Google Drive
-- freee
-
-<img src="docs/settings.png" alt="端末の親フォルダとGoogle Drive・freeeの接続状態を確認する設定画面" width="650">
-
-端末への保存をオフにすると、Drive・freee にだけ入れます。
-
-どちらも自分で作った接続用アプリ（OAuth クライアント）を使います。\
-各サービスの「接続設定」を開くと、作成画面へのリンク、入力欄、次のリダイレクトURLが表示されます。
-
-```
-https://emekepdcbjmfnafhpcabdgjcihhbkjod.chromiumapp.org/
-```
-
-**Google Drive**
-
-1. Google Cloud でプロジェクトを作り、Google Drive API を有効にする
-2. 「OAuth クライアント ID」を種類「ウェブ アプリケーション」で作り、承認済みのリダイレクト URI に上のURLを入れる
-3. 「Google Driveの接続設定」にクライアントIDを入れて「Google に接続」を押す
-4. 「Google Driveに保存する」をオンにして「設定を保存」を押す
-
-- 送り先は `<フォルダ名>/<年>/<月>/` です（初期値は `Amazon領収書`）。
-- 権限を「この拡張で作ったファイルだけ」（drive.file）にしているので、もとからあるフォルダには入れられません。
-- 同じ名前のファイルがあれば送りません。
-
-**freee**
-
-1. freee アプリストアの開発者ページでアプリを作り、コールバックURLに上のURLを入れ、ファイルボックスの書き込みを許可する
-2. 「freeeの接続設定」に Client ID と Client Secret を入れて「freee に接続」を押す
-3. 「freeeのファイルボックスに保存する」をオンにし、送信先の事業所を選んで「設定を保存」を押す
-
-- 日付・金額・取引先（Amazon）・種類（領収書か適格請求書）を付けて送ります。
-- 請求書には発行日を付けません（ファイル名の日付は注文日のため）。
-- 1注文に請求書が複数あるときは、金額も付けません。
-- Amazon から取り直した中身が PDF でないとき（サインインが切れているときなど）は送りません。
-- 一度送ったファイルは送りません。
-- freee のプランによってはファイルボックスに入れられる数に上限があります（スターターは月5件）。
-
-端末への書き込みに失敗しても、オンにしたGoogle Drive・freeeへの送信は続きます。\
-パネルで保存できた場所と、失敗した保存先ごとの理由を確認できます。
-
-選んだフォルダに保存できないときは、[親フォルダのアクセス許可を確認してください](docs/cloud-setup.md#親フォルダに書き込めなくなったとき)。
+[接続用アプリに登録するURL](docs/cloud-setup.md#接続用アプリに登録するurl) ・ [保存したPDFの確認方法](docs/cloud-setup.md#4-google-drivefreeeに保存したpdfを開く) ・ [公式資料と利用規約](docs/cloud-setup.md#5-関連リンク)
 
 ## 電子帳簿保存法について
 
@@ -164,8 +118,7 @@ Amazonの注文履歴とfreeeの対象事業所にアクセスできるエージ
 
 ## 注意
 
-- amazon.co.jp 専用です。\
-  ほかの国の Amazon では動きません。
+- 対応サイトは Amazon.co.jp のみです。
 - Amazon の画面が変わると動かなくなることがあります。
 - マーケットプレイスの出品者が発行する請求書は、Amazon の画面から依頼が必要なものがあり、その場合は保存されません。
 - Amazon、Amazon.co.jp は Amazon.com, Inc. またはその関連会社の商標です。
@@ -185,11 +138,8 @@ macOS 上で Node.js を使って開発・テストしています。\
 
 ## 謝辞
 
-本ツールの開発にあたり、風柳さんが公開されている [アマゾン注文履歴フィルタ (amzOrderHistoryFilter)](https://github.com/furyutei/amzOrderHistoryFilter) を参考にしました。
-
-注文履歴を絞り込み、領収書をまとめて表示・印刷する仕組みは、本ツールの機能を考えるうえで大きな手がかりになりました。
-
-こうした機能を実現するソースコードを公開し、誰もが学び、活用できる形で提供してくださっていることに、深く感謝します。
+注文履歴の絞り込みと領収書の一括表示・印刷は、[アマゾン注文履歴フィルタ (amzOrderHistoryFilter)](https://github.com/furyutei/amzOrderHistoryFilter) を参考にしました。\
+ソースコードを公開してくださった風柳さんに感謝します。
 
 ## ライセンス
 
