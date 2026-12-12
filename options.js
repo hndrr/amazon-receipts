@@ -165,7 +165,7 @@ $('resetLocalFolder').onclick = () => {
 async function connect(provider) {
   if (busy || !connections) return;
   if (!$(provider + 'Consent').checked) {
-    displayNote(provider, '送信内容と規約を確認して同意欄にチェックを入れてください。', true);
+    displayNote(provider, '送信内容を確認して同意欄にチェックを入れてください。', true);
     return;
   }
   const clientId = $(provider + 'ClientId').value.trim();

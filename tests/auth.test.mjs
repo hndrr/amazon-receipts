@@ -150,7 +150,7 @@ for (const provider of ['google', 'freee']) {
       value => value + '&error=access_denied', value => value + '&' + (provider === 'google' ? 'access_token' : 'code') + '=extra']) {
       const { cloud, calls, flows, data } = loadCloud({ authFlow: url => modify(authFlow(url)) });
       await assert.rejects(cloud.connectCloud(provider, freee), /応答が正しくありません/);
-      await assert.rejects(cloud.connectCloud(provider, { ...freee, consent: false }), /規約/);
+      await assert.rejects(cloud.connectCloud(provider, { ...freee, consent: false }), /送信内容/);
       cloud.chrome.permissions.contains = async () => false;
       await assert.rejects(cloud.connectCloud(provider, freee), /許可/);
       assert.equal(flows.length, 1);
