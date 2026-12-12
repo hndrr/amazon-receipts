@@ -41,10 +41,7 @@
         <h2 id="googleHeading">Google Drive</h2>
         <span id="googleStatus" class="connection-status" role="status">確認中</span>
       </div>
-      <p class="account" id="googleDestination"></p>
-      <label class="destination"><input type="checkbox" id="driveEnabled" disabled> Google Driveに保存する</label>
-      <label class="field">保存先フォルダ名<input type="text" id="driveRoot"></label>
-      <p class="note">マイドライブの「フォルダ名 / 年 / 月」に保存します。接続時にアカウントの識別子とメールアドレスなどを取得し、送信先を確認します。</p>
+      <p class="note">接続時にアカウントの識別子とメールアドレスなどを取得し、送信先を確認します。</p>
       <details id="googleCredentials" class="credentials">
         <summary>接続設定を<span class="when-closed">開く</span><span class="when-open">閉じる</span></summary>
         <p class="note"><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Google CloudでOAuthクライアントを作成</a>し、次のリダイレクトURLを登録してください。</p>
@@ -61,14 +58,18 @@
       </div>
       <p id="googleConnectionNote" class="note" role="status"></p>
       <a class="note" id="googleManual" href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer" hidden>Google アカウントで連携を解除する</a>
+      <p class="account" id="googleDestination"></p>
+      <div id="googleSaveOptions" hidden>
+        <label class="destination"><input type="checkbox" id="driveEnabled" disabled> Google Driveに保存する</label>
+        <label class="field">保存先フォルダ名<input type="text" id="driveRoot"></label>
+        <p class="note">マイドライブの「フォルダ名 / 年 / 月」に保存します。</p>
+      </div>
     </section>
     <section aria-labelledby="freeeHeading">
       <div class="section-heading">
         <h2 id="freeeHeading">freee ファイルボックス</h2>
         <span id="freeeStatus" class="connection-status" role="status">確認中</span>
       </div>
-      <p class="account" id="freeeDestination"></p>
-      <label class="destination"><input type="checkbox" id="freeeEnabled" disabled> freeeのファイルボックスに保存する</label>
       <p class="note">認可画面で選んだ1事業所に、PDFと書類の種類・発行元・該当する日付や金額を送ります。事業所を変更するときは再接続してください。</p>
       <details id="freeeCredentials" class="credentials">
         <summary>接続設定を<span class="when-closed">開く</span><span class="when-open">閉じる</span></summary>
@@ -84,6 +85,8 @@
       </div>
       <p id="freeeConnectionNote" class="note" role="status"></p>
       <a class="note" id="freeeManual" href="https://app.secure.freee.co.jp/" target="_blank" rel="noopener noreferrer" hidden>freeeアプリストアの「マイアプリ」で連携を解除する</a>
+      <p class="account" id="freeeDestination"></p>
+      <label class="destination" id="freeeSaveOptions" hidden><input type="checkbox" id="freeeEnabled" disabled> freeeのファイルボックスに保存する</label>
       <div class="history">
         <p class="note">重複を防ぐため、接続を解除しても送信履歴は残ります。履歴を削除すると同じPDFを再送する場合があります。</p>
         <button type="button" id="clearHistory" disabled>送信履歴を削除</button>

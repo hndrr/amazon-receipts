@@ -121,11 +121,39 @@ for (const localDirectory of ['downloads', 'selected']) {
   });
 }
 
+for (const [provider, connectId, enabledId] of [
+  ['google', 'connectGoogle', 'driveEnabled'],
+  ['freee', 'connectFreee', 'freeeEnabled'],
+]) {
+  test(provider + '：接続後に送信先の下に保存欄を表示し、解除後はチェックを外して隠す', async () => {
+    const { elements, state, listeners } = await loadOptions();
+    const options = elements[provider + 'SaveOptions'];
+    const enabled = elements[enabledId];
+    const controls = Object.keys(elements);
+    assert.ok(controls.indexOf(connectId) < controls.indexOf(provider + 'Destination'));
+    assert.ok(controls.indexOf(provider + 'Destination') < controls.indexOf(enabledId));
+    assert.equal(options.hidden, true);
+    assert.equal(enabled.disabled, true);
+    state[provider] = { state: 'connected', binding: 'new', destination: '送信先' };
+    await listeners.focus();
+    assert.equal(options.hidden, false);
+    assert.equal(enabled.disabled, false);
+    assert.equal(enabled.checked, false);
+    enabled.checked = true;
+    state[provider] = { state: 'disconnected' };
+    await listeners.focus();
+    assert.equal(enabled.checked, false);
+    assert.equal(enabled.disabled, true);
+    assert.equal(options.hidden, true);
+  });
+}
+
 test('自動認証待ちも連携済みと表示し、ほかのタブで再認証が必要になったら反映する', async () => {
   const { state, elements, listeners } = await loadOptions();
   state.google = { binding: 'google', state: 'silent' };
   await listeners.focus();
   assert.equal(elements.googleStatus.textContent, '連携済み');
+  assert.equal(elements.googleSaveOptions.hidden, false);
   elements.driveEnabled.checked = true;
   state.google.state = 'connected';
   await listeners.focus();
@@ -134,6 +162,7 @@ test('自動認証待ちも連携済みと表示し、ほかのタブで再認�
   state.google.state = 'needs-auth';
   await listeners.focus();
   assert.equal(elements.googleStatus.textContent, '再接続が必要');
+  assert.equal(elements.googleSaveOptions.hidden, true);
   assert.equal(elements.driveEnabled.disabled, true);
   assert.equal(elements.driveEnabled.checked, false);
 });
@@ -172,6 +201,7 @@ test('同意と対象ホストの許可が必要で、権限拒否時には接�
   await elements.connectGoogle.onclick();
   assert.deepEqual(hosts, ['https://www.googleapis.com/*', 'https://oauth2.googleapis.com/*']);
   assert.equal(elements.googleConnectionNote.dataset.error, 'true');
+  assert.equal(elements.googleSaveOptions.hidden, true);
   assert.equal(commands.some(c => c.cmd === 'connect-google'), false);
 });
 
@@ -183,11 +213,14 @@ test('対象サービスの資格情報だけを送る。接続後も明示的�
   elements.googleConsent.checked = true;
   await elements.connectGoogle.onclick();
   const g = commands.find(c => c.cmd === 'connect-google');
+  assert.equal(elements.googleSaveOptions.hidden, false);
+  assert.equal(elements.freeeSaveOptions.hidden, true);
   assert.equal(g.clientId, 'google');
   assert.equal(g.secret, undefined);
   elements.freeeConsent.checked = true;
   await elements.connectFreee.onclick();
   const f = commands.find(c => c.cmd === 'connect-freee');
+  assert.equal(elements.freeeSaveOptions.hidden, false);
   assert.equal(f.secret, 'secret');
   assert.deepEqual(hosts.slice(-2), ['https://accounts.secure.freee.co.jp/*', 'https://api.freee.co.jp/*']);
   assert.equal(elements.freeeClientSecret.value, '');

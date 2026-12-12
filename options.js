@@ -39,9 +39,11 @@ function renderConnections() {
     const disconnect = $('disconnect' + suffix);
     disconnect.hidden = !info || state === 'disconnected';
     disconnect.disabled = busy;
+    const connected = state === 'connected' || state === 'silent';
+    $(provider + 'SaveOptions').hidden = !connected;
     const enabled = destination(provider);
-    enabled.disabled = busy || !['connected', 'silent'].includes(state);
-    if (!['connected', 'silent'].includes(state)) enabled.checked = false;
+    enabled.disabled = busy || !connected;
+    if (!connected) enabled.checked = false;
   }
   $('save').disabled = busy;
   $('clearHistory').disabled = busy || !connections?.hasHistory;
