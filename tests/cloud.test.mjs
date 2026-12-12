@@ -49,8 +49,11 @@ function driveRoutes(existing = {}) {
       match: 'https://www.googleapis.com/drive/v3/files?', method: 'GET',
       body: u => {
         const q = new URL(u).searchParams.get('q');
-        const name = q.match(/^name = '((?:[^'\\]|\\.)*)'/)[1];
-        return { files: existing[name] ? [{ id: existing[name] }] : [] };
+        const [, op, value] = q.match(/^name (=|contains) '((?:[^'\\]|\\.)*)'/);
+        const files = Object.keys(existing)
+          .filter(name => op === '=' ? name === value : name.startsWith(value))
+          .map(name => ({ id: existing[name], name }));
+        return { files };
       },
     },
     { match: 'https://www.googleapis.com/drive/v3/files?fields=id', method: 'POST', body: () => ({ id: `folder${++n}` }) },
@@ -82,6 +85,48 @@ test('Drive：同じ名前のファイルがあれば送らない', async () => 
   });
   assert.equal(await cloud.uploadToDrive(pdf(), RECEIPT), 'skip');
   assert.equal(calls.filter(c => c.init.method === 'POST').length, 0);
+});
+
+test('Drive：保存先の次ページに注文合計で保存した領収書があれば、0円でも再送しない', async () => {
+  const routes = driveRoutes({ Amazon領収書: 'r', 2026: 'y', 12: 'm' });
+  const folders = routes[0].body;
+  const pages = [];
+  routes[0].body = u => {
+    const params = new URL(u).searchParams;
+    const query = params.get('q');
+    if (!query.includes('mimeType !=')) return folders(u);
+    assert.match(query, /^name contains '20261203_Amazon_250-1234567-1234567_'/);
+    assert.match(query, /'m' in parents and trashed = false/);
+    assert.match(params.get('fields'), /nextPageToken/);
+    assert.match(params.get('fields'), /files\(id,name\)/);
+    const page = params.get('pageToken');
+    pages.push(page);
+    if (!page) return { files: [{ id: 'i', name: INVOICE.split('/').pop() }], nextPageToken: 'next' };
+    return { files: [{ id: 'r1', name: RECEIPT.split('/').pop() }] };
+  };
+  const { cloud, calls } = loadCloud({
+    store: { googleToken: { accessToken: 'g', expiresAt: later() } }, routes,
+  });
+  assert.equal(await cloud.uploadToDrive(pdf(), RECEIPT.replace('3980', '0')), 'skip');
+  assert.deepEqual(pages, [null, 'next']);
+  assert.equal(calls.filter(c => c.init.method === 'POST').length, 0);
+});
+
+test('Drive：書類の種類や請求書の連番が違えば送り、金額だけが違えば再送しない', async () => {
+  const { cloud, calls } = loadCloud({
+    store: { googleToken: { accessToken: 'g', expiresAt: later() } },
+    routes: driveRoutes({
+      Amazon領収書: 'r', 2026: 'y', 12: 'm',
+      [RECEIPT.split('/').pop()]: 'receipt',
+      [INVOICE.split('/').pop().replace('.pdf', '_1.pdf')]: 'invoice1',
+    }),
+  });
+  const invoice = INVOICE.replace('3980', '3500');
+  assert.equal(await cloud.uploadToDrive(pdf(), invoice.replace('.pdf', '_1.pdf')), 'skip');
+  assert.equal(await cloud.uploadToDrive(pdf(), invoice.replace('.pdf', '_2.pdf')), 'ok');
+  assert.equal(await cloud.uploadToDrive(pdf(), invoice), 'ok');
+  assert.equal(await cloud.uploadToDrive(pdf(), RECEIPT.replace('.pdf', '_注文詳細.pdf')), 'ok');
+  assert.equal(calls.filter(c => c.url.includes('/upload/')).length, 3);
 });
 
 test('Drive：同時に送ってもフォルダとファイルを重ねて作らない', async () => {
@@ -197,6 +242,43 @@ test('freee：一度送ったものは送らない', async () => {
   });
   assert.equal(await cloud.uploadToFreee(pdf(), RECEIPT), 'skip');
   assert.equal(calls.length, 0);
+});
+
+test('freee：旧ファイル名の送信履歴をそのまま使い、金額だけが変わっても再送しない', async () => {
+  const freeeSent = {
+    '123/20261203_Amazon_250-1234567-1234567_3980.pdf': 1,
+    '123/20261203_Amazon_D01-1234567-1234567_3980_適格請求書_1.pdf': true,
+  };
+  const { cloud, calls, data } = loadCloud({ settings: freeeSettings, store: { freeeSent: { ...freeeSent } } });
+  const invoice = 'amazon_receipts_2026/20261203_Amazon_D01-1234567-1234567_3500_適格請求書_1.pdf';
+  assert.equal(await cloud.uploadToFreee(pdf(), RECEIPT.replace('3980', '0')), 'skip');
+  assert.equal(await cloud.uploadToFreee(pdf(), invoice), 'skip');
+  assert.equal(calls.length, 0);
+  assert.deepEqual(data.freeeSent, freeeSent);
+});
+
+test('freee：別の事業所・注文・書類・連番の履歴や独自のファイル名で送信を止めない', async () => {
+  const { cloud, calls } = loadCloud({
+    settings: freeeSettings,
+    store: {
+      freeeToken: { accessToken: 'f', expiresAt: later() },
+      freeeSent: {
+        '1234/20261203_Amazon_250-1234567-1234567_4200.pdf': 1,
+        '123/20261203_Amazon_250-1234567-1234568_4200.pdf': 2,
+        '123/20261203_Amazon_250-1234567-1234567_4200_適格請求書_1.pdf': 3,
+        '123/20261203_Amazon_250-1234567-1234567_4200_控え.pdf': 4,
+        '123/20261204_Amazon_250-1234567-1234567_4200.pdf': 5,
+      },
+    },
+    routes: [{ match: 'https://api.freee.co.jp/api/1/receipts', method: 'POST', body: { receipt: { id: 6 } } }],
+  });
+  const copy = RECEIPT.replace('.pdf', '_控え.pdf');
+  for (const name of [RECEIPT, INVOICE, INVOICE.replace('.pdf', '_2.pdf'), RECEIPT.replace('.pdf', '_注文詳細.pdf'), copy]) {
+    assert.equal(await cloud.uploadToFreee(pdf(), name), 'ok', name);
+  }
+  assert.equal(await cloud.uploadToFreee(pdf(), copy), 'skip');
+  assert.equal(await cloud.uploadToFreee(pdf(), RECEIPT.replace('3980', '3500')), 'skip');
+  assert.equal(calls.length, 5);
 });
 
 test('freee：事業所が選ばれていなければ失敗として返す', async () => {
