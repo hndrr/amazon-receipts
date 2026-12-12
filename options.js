@@ -114,10 +114,10 @@ async function renderLocalFolder() {
   const custom = directory.value === 'selected';
   const enabled = $('localEnabled').checked;
   const supported = typeof window.showDirectoryPicker === 'function';
-  $('localFolderName').hidden = !custom && !folder;
-  directory.disabled = !enabled || $('localFolderName').hidden;
+  directory.disabled = !enabled;
+  $('localFolderName').hidden = !custom;
   $('localFolderName').textContent = folder?.name || '未選択';
-  $('chooseLocalFolder').hidden = !enabled || !supported;
+  $('chooseLocalFolder').disabled = !supported;
   $('allowLocalFolder').hidden = true;
   const note = $('localFolderNote');
   note.textContent = enabled && !supported ? 'フォルダを選べないため、Chromeのダウンロード先を使ってください。' : '';
@@ -146,22 +146,34 @@ $('allowLocalFolder').onclick = async () => {
   try { await ensureLocalPermission(); msg('親フォルダに書き込めるようになりました。'); }
   catch (e) { msg(e.message, true); }
 };
-async function localDirectoryChanged() {
+// 閉じた一覧で矢印キーを押すと即座に change が発生する環境でも、まず候補を開く。
+$('localDirectory').onkeydown = event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) return;
+  const directory = event.currentTarget;
+  if (directory.matches(':open')) return;
+  event.preventDefault();
+  directory.showPicker();
+};
+$('localDirectory').onchange = async () => {
+  const directory = $('localDirectory');
+  if (directory.value === 'choose') {
+    // 選択をキャンセルしても元の保存先を維持する。
+    directory.value = $('localFolderName').hidden ? 'downloads' : 'selected';
+    try {
+      selectedFolder = await window.showDirectoryPicker({
+        id: 'amazon-receipts-parent', mode: 'readwrite', startIn: selectedFolder || 'documents',
+      });
+      directory.value = 'selected';
+    } catch (e) {
+      if (e.name !== 'AbortError') msg('フォルダを選べませんでした。' + e.message, true);
+      return;
+    }
+  } else if (directory.value === 'downloads') {
+    selectedFolder = undefined;
+  }
   await renderLocalFolder();
   msg('「設定を保存」で反映します。');
-}
-$('localDirectory').onchange = localDirectoryChanged;
-$('chooseLocalFolder').onclick = async () => {
-  try {
-    selectedFolder = await window.showDirectoryPicker({
-      id: 'amazon-receipts-parent', mode: 'readwrite', startIn: selectedFolder || 'documents',
-    });
-  } catch (e) {
-    if (e.name !== 'AbortError') msg('フォルダを選べませんでした。' + e.message, true);
-    return;
-  }
-  $('localDirectory').value = 'selected';
-  await localDirectoryChanged();
 };
 
 async function connect(provider) {
