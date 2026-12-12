@@ -47,6 +47,17 @@ function parseName(filename) {
   };
 }
 
+// 注文合計とご請求額の違いで再送しないよう、拡張機能が付ける名前だけ金額を除いて比較する。
+// prefix は注文日と注文番号、suffix は書類の種類と分割時の連番を含む。
+function amazonPdfParts(name) {
+  return name.match(/^(?<prefix>\d{8}_Amazon_(?:\d{3}|D01)-\d{7}-\d{7}_)\d+(?<suffix>(?:_注文詳細|_適格請求書(?:_[1-9]\d*)?)?\.pdf)$/)?.groups;
+}
+
+function matchesPdf(pdf, name) {
+  const other = amazonPdfParts(name);
+  return other?.prefix === pdf.prefix && other.suffix === pdf.suffix;
+}
+
 function b64ToBlob(b64, type = 'application/pdf') {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
@@ -100,10 +111,22 @@ async function drive(path, init = {}, token) {
 const q = s => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 async function driveFind(token, name, parent, folder) {
-  const query = [`name = '${q(name)}'`, `'${parent}' in parents`, 'trashed = false',
-    folder ? "mimeType = 'application/vnd.google-apps.folder'" : "mimeType != 'application/vnd.google-apps.folder'"].join(' and ');
-  const r = await drive(`/drive/v3/files?${new URLSearchParams({ q: query, fields: 'files(id)', spaces: 'drive' })}`, {}, token);
-  return r.files[0]?.id || null;
+  const pdf = folder ? null : amazonPdfParts(name);
+  const filters = [`'${parent}' in parents`, 'trashed = false',
+    folder ? "mimeType = 'application/vnd.google-apps.folder'" : "mimeType != 'application/vnd.google-apps.folder'"];
+  // 注文番号に含まれる記号の検索に依存せず、AmazonのPDFは月フォルダの一覧から照合する。
+  if (!pdf) filters.unshift(`name = '${q(name)}'`);
+  const params = new URLSearchParams({
+    q: filters.join(' and '), fields: 'nextPageToken,incompleteSearch,files(id,name)', spaces: 'drive', pageSize: '1000',
+  });
+  for (;;) {
+    const { files, nextPageToken, incompleteSearch } = await drive(`/drive/v3/files?${params}`, {}, token);
+    const found = pdf ? files.find(file => matchesPdf(pdf, file.name)) : files[0];
+    if (found) return found.id;
+    if (incompleteSearch) throw new Error('Google Driveの一覧を取得できませんでした。もう一度保存してください');
+    if (!nextPageToken) return null;
+    params.set('pageToken', nextPageToken);
+  }
 }
 
 async function driveFolder(token, name, parent) {
@@ -242,9 +265,18 @@ async function uploadToFreeeNow(blob, filename, meta) {
   const s = await getSettings();
   if (!s.freeeCompanyId) throw new Error('freee の事業所が選ばれていません');
   const info = parseName(filename);
-  const key = `${s.freeeCompanyId}/${info.name}`;
+  const companyPrefix = `${s.freeeCompanyId}/`;
+  const key = companyPrefix + info.name;
   const { freeeSent = {} } = await chrome.storage.local.get('freeeSent');
   if (freeeSent[key]) return 'skip';
+  const pdf = amazonPdfParts(info.name);
+  if (pdf) {
+    const prefix = companyPrefix + pdf.prefix;
+    for (const sent of Object.keys(freeeSent)) {
+      if (!sent.startsWith(prefix) || !freeeSent[sent]) continue;
+      if (matchesPdf(pdf, sent.slice(companyPrefix.length))) return 'skip';
+    }
+  }
   const form = new FormData();
   form.append('company_id', String(s.freeeCompanyId));
   form.append('receipt', blob, info.name);
